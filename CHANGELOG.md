@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.13.2](https://github.com/kaiketsu-labs/artifact-studio/compare/v0.13.1...v0.13.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **deps-dev:** bump httpx ([#278](https://github.com/kaiketsu-labs/artifact-studio/issues/278)) ([ed8712e](https://github.com/kaiketsu-labs/artifact-studio/commit/ed8712e0a5f85dd6138fb646b18538292ec0d0d0))
+* **deps:** bump packaging ([#275](https://github.com/kaiketsu-labs/artifact-studio/issues/275)) ([ed2ae72](https://github.com/kaiketsu-labs/artifact-studio/commit/ed2ae720c46a4e6d9962ec263b8fe9eb37c3240e))
+* **presentation:** route interactive keys and flag outdated previews ([#281](https://github.com/kaiketsu-labs/artifact-studio/issues/281)) ([a4131da](https://github.com/kaiketsu-labs/artifact-studio/commit/a4131da4d12a2721939d0888c80d9752a84efeae))
+
 ## [0.13.1](https://github.com/kaiketsu-labs/artifact-studio/compare/v0.13.0...v0.13.1) (2026-11-26)
 
 
