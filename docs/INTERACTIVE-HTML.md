@@ -31,6 +31,8 @@ Read `get_slide` immediately before `revise_slide`, use its current `expected_ha
 
 The editor remains a still, selectable representation. Its Play button opens the actual custom document; Stop or Escape returns to editing. Current slideshow and presenter views run custom content. Thumbnails, next-slide preview and all-slides overview use the static fallback. Standalone HTML preserves the custom document and executes it in the same sandbox. PDF uses the custom document's final state, with no live interaction after export.
 
+When version history shows that the interactive source changed without a matching static HTML update, the editor warns that the static preview may be outdated. **Play current slide** opens the interactive version. `revise_slide` reports the same condition as `static_fallback_stale`. Update the static HTML when a change affects what the audience should see in still previews.
+
 The optional hooks below let arbitrary custom code expose its readiness and reproducible review states. They do not impose a visual design or animation system:
 
 ```js
@@ -57,6 +59,8 @@ This produces 35% at 0 ms, 55% at 500 ms and 95% in the final capture. Time alon
 A capture with `stage=null` requests `final=true`; otherwise `elapsed_ms` identifies an author-defined time. Custom content does not use the built-in reveal-step count. If the custom animation needs deterministic inspection, implement the capture hook rather than waiting for arbitrary timers. PDF requests `mode="print"`, `final=true`, `reduced_motion=true`. Without a hook, captures show the document once its fonts, images and optional readiness promise settle; this does not guarantee every custom animation has finished. Captures have a 15-second readiness limit. Inspect the actual returned image: automatic DOM overflow/font/image diagnostics cannot cross the sandbox, and the result explicitly reports this limitation.
 
 Unhandled keys and blank clicks retain slideshow navigation. Text inputs and controls keep their normal behavior; custom key/click handlers can call `preventDefault()` to consume an action. Escape always returns from preview or exits presentation mode. Host messages are accepted only from the exact opaque frame and its per-mount token.
+
+In the slideshow, navigation keys pressed outside the custom frame are forwarded as bubbling, cancelable `keydown` events on the custom document body. Listen on `document` or `window` for keyboard steps that work before the first click. If the handler leaves the event uncanceled, Studio applies its usual navigation.
 
 ## Optional presenter/audience state
 

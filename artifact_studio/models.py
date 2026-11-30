@@ -311,6 +311,7 @@ class SlideView(Slide):
     content_hash: str
     approved: bool
     has_unseen_changes: bool = False
+    static_fallback_stale: bool = False
     feedback: list[Feedback]
 
 
@@ -335,6 +336,7 @@ class SlideReceipt(StrictModel):
     approved: bool
     hidden: bool
     has_unseen_changes: bool
+    static_fallback_stale: bool = False
 
 
 def presentation_delivery_hash(title: str, slides: Iterable[tuple[str, bool, str]]) -> str:

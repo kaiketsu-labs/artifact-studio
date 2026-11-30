@@ -153,4 +153,5 @@ def slide_receipt(deck_id: str, slide: SlideView) -> SlideReceipt:
         approved=slide.approved,
         hidden=slide.hidden,
         has_unseen_changes=slide.has_unseen_changes,
+        static_fallback_stale=slide.static_fallback_stale,
     )
