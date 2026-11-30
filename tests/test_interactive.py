@@ -115,13 +115,19 @@ def test_prepare_custom_assets_and_preserve_static_fallback(tmp_path: Path) -> N
         + store.visual_hash(TEMPLATE_ID)
     )
     assert store.content_hash(TEMPLATE_ID, before) == legacy_hash
-    revised = store.revise(
+    receipt = store.revise_view(
         TEMPLATE_ID,
         before.id,
         digest(before.model_dump_json()),
         "custom-assets",
         SlidePatch(interactive_html=document),
     )
+    assert receipt.static_fallback_stale
+    assert store.view(TEMPLATE_ID).slides[0].static_fallback_stale
+    revised = store.revise(
+        TEMPLATE_ID, before.id, receipt.expected_hash, "title-only", SlidePatch(title="New title")
+    )
+    assert store.view(TEMPLATE_ID).slides[0].static_fallback_stale
     fallback = '<article class="slide"><h1>Updated fallback</h1></article>'
     revised = store.revise(
         TEMPLATE_ID,
@@ -131,6 +137,7 @@ def test_prepare_custom_assets_and_preserve_static_fallback(tmp_path: Path) -> N
         SlidePatch(html=fallback),
     )
     assert revised.interactive_html == document and revised.html == fallback
+    assert not store.view(TEMPLATE_ID).slides[0].static_fallback_stale
 
 
 @pytest.mark.skipif(os.environ.get("ARTIFACT_STUDIO_RENDER_TESTS") != "1", reason="Opt-in Chromium")

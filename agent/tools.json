@@ -1286,6 +1286,11 @@
                 "title": "Has Unseen Changes",
                 "type": "boolean"
               },
+              "static_fallback_stale": {
+                "default": false,
+                "title": "Static Fallback Stale",
+                "type": "boolean"
+              },
               "feedback": {
                 "items": {
                   "$ref": "#/$defs/Feedback"
@@ -2148,6 +2153,11 @@
           "has_unseen_changes": {
             "default": false,
             "title": "Has Unseen Changes",
+            "type": "boolean"
+          },
+          "static_fallback_stale": {
+            "default": false,
+            "title": "Static Fallback Stale",
             "type": "boolean"
           },
           "feedback": {
@@ -6599,6 +6609,11 @@
               "has_unseen_changes": {
                 "title": "Has Unseen Changes",
                 "type": "boolean"
+              },
+              "static_fallback_stale": {
+                "default": false,
+                "title": "Static Fallback Stale",
+                "type": "boolean"
               }
             },
             "required": [
@@ -6702,6 +6717,11 @@
               "has_unseen_changes": {
                 "default": false,
                 "title": "Has Unseen Changes",
+                "type": "boolean"
+              },
+              "static_fallback_stale": {
+                "default": false,
+                "title": "Static Fallback Stale",
                 "type": "boolean"
               },
               "feedback": {
@@ -7469,6 +7489,11 @@
               "has_unseen_changes": {
                 "title": "Has Unseen Changes",
                 "type": "boolean"
+              },
+              "static_fallback_stale": {
+                "default": false,
+                "title": "Static Fallback Stale",
+                "type": "boolean"
               }
             },
             "required": [
@@ -7572,6 +7597,11 @@
               "has_unseen_changes": {
                 "default": false,
                 "title": "Has Unseen Changes",
+                "type": "boolean"
+              },
+              "static_fallback_stale": {
+                "default": false,
+                "title": "Static Fallback Stale",
                 "type": "boolean"
               },
               "feedback": {

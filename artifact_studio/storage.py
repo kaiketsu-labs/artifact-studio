@@ -652,10 +652,12 @@ class Store:
         design_hash: str | None = None,
         feedback: list[Feedback] | None = None,
         review_hashes: tuple[dict[str, str], dict[str, str]] | None = None,
+        revision_db: sqlite3.Connection | None = None,
     ) -> SlideView:
         """Combine canonical content with approval and discussion state."""
         return SlideView(
             **slide.model_dump(),
+            static_fallback_stale=self.static_fallback_stale(deck_id, slide, revision_db),
             **self.slide_review_state(
                 deck_id, slide, design_hash=design_hash, review_hashes=review_hashes
             ),
@@ -665,6 +667,29 @@ class Store:
                 if item.slide_id == slide.id and (include_pending or item.released)
             ],
         )
+
+    def static_fallback_stale(
+        self, deck_id: str, slide: Slide, db: sqlite3.Connection | None = None
+    ) -> bool:
+        """Detect a change to interactive source since the last static HTML update."""
+        if not slide.interactive_html or slide.revision <= 1:
+            return False
+        if db is None:
+            with self.connect() as reader:
+                return self.static_fallback_stale(deck_id, slide, reader)
+        previous = db.execute(
+            """
+            SELECT json_extract(r.document, '$.html') AS html
+            FROM slide_version_metadata AS v JOIN revisions AS r
+                ON (r.deck, r.slide, r.hash) = (v.deck, v.slide, v.hash)
+            WHERE v.deck=? AND v.slide=? AND v.revision<?
+              AND (json_extract(r.document, '$.html') IS NOT ?
+                   OR COALESCE(json_extract(r.document, '$.interactive_html'), '') <> ?)
+            ORDER BY v.revision DESC LIMIT 1
+            """,
+            (deck_id, slide.id, slide.revision, slide.html, slide.interactive_html),
+        ).fetchone()
+        return previous is not None and previous["html"] == slide.html
 
     def view(self, deck_id: str, *, include_pending: bool = True) -> DeckView:
         """Return a review-ready snapshot of a presentation."""
@@ -937,6 +962,7 @@ class Store:
             deck_id,
             slide,
             feedback=[],
+            revision_db=db,
             review_hashes=(
                 {slide.id: cast(str, approved[0])} if approved else {},
                 {slide.id: cast(str, seen[0])} if seen else {},

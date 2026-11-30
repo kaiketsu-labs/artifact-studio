@@ -230,7 +230,13 @@
       context:Object.freeze({...context,state:undefined})
     };
     window.addEventListener('message',event=>{
-      if(event.source!==parent||event.data?.token!==token||event.data.type!=='interactive-apply-state')return;
+      if(event.source!==parent||event.data?.token!==token)return;
+      if(event.data.type==='interactive-host-key'){
+        const key=new KeyboardEvent('keydown',{...event.data.key,bubbles:true,cancelable:true});
+        document.body.dispatchEvent(key);
+        return;
+      }
+      if(event.data.type!=='interactive-apply-state')return;
       pendingState=event.data.state;
       if(typeof window.artifactStudioSetState==='function')void window.artifactStudioSetState(pendingState);
     });
@@ -261,7 +267,8 @@
     const allowed=['interactive-ready','interactive-error','interactive-key','interactive-click','interactive-state'];
     window.addEventListener('message',event=>{
       if(event.source===frame.contentWindow&&event.origin==='null'&&event.data?.token===config.token&&allowed.includes(event.data.type)){parent.postMessage(event.data,'*');return;}
-      if(event.source===parent&&event.data?.token===config.token&&event.data.type==='interactive-apply-state')frame.contentWindow.postMessage(event.data,'*');
+      if(event.source===parent&&event.data?.token===config.token&&
+        ['interactive-apply-state','interactive-host-key'].includes(event.data.type))frame.contentWindow.postMessage(event.data,'*');
     });
     const context={mode:config.mode,elapsed_ms:config.elapsed_ms,final:config.final,reduced_motion:config.reduced_motion,state:config.state};
     const boot='('+clientSource+')('+JSON.stringify(context)+','+JSON.stringify(config.token)+')';
@@ -299,7 +306,8 @@
       if(data.type==='interactive-ready')settle.resolve();else settle.reject(new Error('Interactive slide initialization failed.'));
     }
     view.addEventListener('message',receive);frame.srcdoc=interactiveDocument(content,{...options,token});element.append(frame);
-    return {frame,ready,updateState:state=>frame.contentWindow?.postMessage({type:'interactive-apply-state',token,state},'*'),dispose:()=>{view.clearTimeout(timeout);view.removeEventListener('message',receive);frame.remove();for(const {child,inert,aria,visibility} of fallback){child.inert=inert;if(aria===null)child.removeAttribute('aria-hidden');else child.setAttribute('aria-hidden',aria);child.style.visibility=visibility;}if(!settled){settled=true;settle.reject(new Error('Interactive preview was closed.'));}}};
+    const post=(type,data)=>frame.contentWindow?.postMessage({type,token,...data},'*');
+    return {frame,ready,forwardKey:key=>post('interactive-host-key',{key}),updateState:state=>post('interactive-apply-state',{state}),dispose:()=>{view.clearTimeout(timeout);view.removeEventListener('message',receive);frame.remove();for(const {child,inert,aria,visibility} of fallback){child.inert=inert;if(aria===null)child.removeAttribute('aria-hidden');else child.setAttribute('aria-hidden',aria);child.style.visibility=visibility;}if(!settled){settled=true;settle.reject(new Error('Interactive preview was closed.'));}}};
   }
   /** Load Studio-only rendering code alongside the exact immutable preview. */
   async function loadAlternative(reference,deck,workspacePrefix,workspaceDeck){
@@ -742,7 +750,19 @@
   function presentationKey(event){
     const editing=!!event.target.closest?.('textarea,input,select,[contenteditable]'),control=!!event.target.closest?.('button,a,[role="button"]'),dialog=!!document.querySelector('dialog[open]');
     const action=keyAction(event,{active,editing,control,dialog});
-    if(action){event.preventDefault();if(action==='end')void endPresentation();else navigate(action);return;}
+    if(action){
+      event.preventDefault();
+      if(action==='end'){void endPresentation();return;}
+      const slot=$(mode==='presenter'?'presenter-current':'stage'),mounted=interactiveInstances.get(slot);
+      if(active&&!blackout&&mounted){
+        const {key,code,location,shiftKey}=event;
+        const stillCurrent=()=>active&&!blackout&&interactiveInstances.get(slot)===mounted;
+        void mounted.ready.then(()=>{
+          if(stillCurrent())mounted.forwardKey({key,code,location,shiftKey});
+        },()=>{if(stillCurrent())navigate(action);});
+      }else navigate(action);
+      return;
+    }
     if(active||editing||control||dialog||event.ctrlKey||event.metaKey||event.altKey)return;
     if(!isAudience&&event.key.toLowerCase()==='n')$('notes-button').click();
     if(!isAudience&&event.key.toLowerCase()==='s')$('sources-button').click();

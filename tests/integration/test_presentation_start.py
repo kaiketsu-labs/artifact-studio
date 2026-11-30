@@ -36,8 +36,12 @@ def test_enter_after_present_advances_builds_and_skips_hidden(
         ),
     )
     deck.slides[2].interactive_html = (
+        '<p id="step">Initial</p>'
         '<button id="action" onclick="this.textContent=\'Activated\'">Activate</button>'
         '<input id="entry" aria-label="Entry">'
+        '<script>let steps=0; document.addEventListener("keydown",event=>{'
+        'if(!["ArrowRight"," "].includes(event.key))return;event.preventDefault();'
+        'document.getElementById("step").textContent="Step "+(++steps);});</script>'
     )
     live_app.store.write(DECK_ID, deck)
     if host == "editor":
@@ -60,6 +64,15 @@ def test_enter_after_present_advances_builds_and_skips_hidden(
     page.keyboard.press("Enter")
     expect(viewer.locator("#single-counter")).to_have_text("3 / 3")
     interactive = viewer.frame_locator("#stage iframe").frame_locator("iframe")
+    expect(interactive.locator("#step")).to_have_text("Initial")
+    page.keyboard.press("ArrowRight")
+    expect(interactive.locator("#step")).to_have_text("Step 1")
+    page.keyboard.press("Space")
+    expect(interactive.locator("#step")).to_have_text("Step 2")
+    page.keyboard.press("ArrowLeft")
+    expect(viewer.locator("#single-counter")).to_have_text("1 / 3")
+    page.keyboard.press("Enter")
+    expect(viewer.locator("#single-counter")).to_have_text("3 / 3")
     interactive.locator("#action").focus()
     page.keyboard.press("Enter")
     expect(interactive.locator("#action")).to_have_text("Activated")
