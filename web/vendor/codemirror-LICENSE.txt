@@ -23,7 +23,7 @@ THE SOFTWARE.
 
 ========================================================================
 
-@codemirror/commands@6.11.1
+@codemirror/commands@6.11.2
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -248,7 +248,7 @@ THE SOFTWARE.
 
 ========================================================================
 
-@codemirror/search@6.7.2
+@codemirror/search@6.7.3
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -323,7 +323,7 @@ THE SOFTWARE.
 
 ========================================================================
 
-@codemirror/view@6.43.15
+@codemirror/view@6.44.2
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
