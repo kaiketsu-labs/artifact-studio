@@ -1020,9 +1020,16 @@
     form.querySelector('[data-action="close-dialog"]').focus();
   }
   async function changeTrash(action,body,message){
-    await api('/api/hub/trash/'+action,body);
+    // A cover retry for the old library can race the removal and fetch a deleted item.
+    coverLoader.clear();
+    try {
+      await api('/api/hub/trash/'+action,body);
+      await loadRegistry();
+    } catch (error) {
+      coverLoader.mount(doc.getElementById('hub-grid'));
+      throw error;
+    }
     dialog.close();
-    await loadRegistry();
     library();
     toast(message);
   }
