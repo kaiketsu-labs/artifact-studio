@@ -90,7 +90,18 @@ class ProjectTree:
         projects = set(ids)
         if any(node.kind == "folder" and node.id in projects for node in document.nodes):
             raise ValueError("A folder cannot use an existing project's ID.")
-        nodes = [node for node in document.nodes if node.kind == "folder" or node.id in projects]
+        with self.store.connect() as db:
+            hidden = {
+                row[0]
+                for row in db.execute(
+                    "SELECT item FROM library_trash WHERE kind IN ('folder','project')"
+                )
+            }
+        nodes = [
+            node
+            for node in document.nodes
+            if node.id not in hidden and (node.kind == "folder" or node.id in projects)
+        ]
         registered = {node.id for node in nodes}
         nodes.extend(TreeNode(id=id, kind="project") for id in ids if id not in registered)
         current = TreeDocument(nodes=nodes)
@@ -144,7 +155,25 @@ class ProjectTree:
                         raise ValueError("Choose a position inside the destination folder.")
                     nodes.insert(nodes.index(before), node)
             document = TreeDocument.model_validate({"nodes": nodes})
-            replace_text(self.path, document.model_dump_json(indent=2) + "\n")
+            retained = {
+                row[0]
+                for row in db.execute(
+                    "SELECT item FROM library_trash WHERE kind IN ('folder','project')"
+                )
+            }
+            saved = document
+            if retained and self.path.exists():
+                prior = TreeDocument.model_validate_json(self.path.read_text())
+                active = {item.id for item in nodes}
+                hidden = [
+                    item.model_copy(update={"parent_id": None})
+                    if item.parent_id and item.parent_id not in active | retained
+                    else item
+                    for item in prior.nodes
+                    if item.id in retained
+                ]
+                saved = TreeDocument(nodes=[*nodes, *hidden])
+            replace_text(self.path, saved.model_dump_json(indent=2) + "\n")
         # Return this operation's committed revision, even if another editor changes
         # navigation as soon as the transaction releases its lock.
         return TreeView(nodes=document.nodes, content_hash=digest(document.model_dump_json()))

@@ -46,6 +46,7 @@ from .history_api import history_routes
 from .hosted_policy import passive_deck_asset_response
 from .hosted_presenter import hosted_presenter_router
 from .hub_previews import cover_metadata, request_current_cover
+from .library_trash import trash_routes
 from .models import CreateInput, DeckView, FeedbackWorkflow, SlideSeenInput, SlideView
 from .multiplayer_access import AccessDenied, Actor, Role, Scope, Sharing, workspace_editor_path
 from .multiplayer_http import IMPORT_DISK_RESERVE, MultiplayerAuth, owner_upload_limit
@@ -469,6 +470,7 @@ def create_shared_editor(config: DeploymentConfig, provider: AuthProvider, hub: 
             hub.manage(actor_of(request), Scope(workspace))
             yield hub.store(workspace)
 
+    app.include_router(trash_routes(owned_workspace, hub, workspace_of))
     app.include_router(design_library_routes(owned_workspace, disk_reserve=IMPORT_DISK_RESERVE))
 
     @app.get("/api/designs")

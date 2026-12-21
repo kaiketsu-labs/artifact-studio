@@ -376,7 +376,8 @@ If users report **Server busy**, check the Studio server logs for
 `Multiplayer admission busy`. The entry names the request pool and rejection reason,
 with at most one warning per pool and reason every 30 seconds. Rejected requests
 include a `Retry-After` header. The warnings omit identities and request URLs so
-application access logs can stay disabled and preview capability URLs stay private.
+application access logs can stay disabled. Preview identifiers in URLs are public. Keep the
+separate preview cookie and the session exchange body out of logs.
 
 Each scoped presentation asset request checks the recipient's current grants and
 validates the presentation in the same read before serving the passive file.
@@ -443,7 +444,12 @@ For explicitly shareable work on a specific slide, the hosted MCP tool
 `set_slide_activity(deck_id, slide_id, active)` shows a small robot marker to
 current deck readers. Send `active=true` when starting, refresh during long
 edits, and send `active=false` when done. Unrefreshed markers expire after
-90 seconds. Reading slides or handling private feedback never starts a marker.
+90 seconds. A shared comment claim shows the agent name, links the slide to its
+comment, and lasts up to ten minutes. Private claim activity is visible only to the
+requester. Use the same `session_id` on `revise_slide` to identify a specific worker
+when several sessions use one connection. A saved revision clears its marker and
+shows Completed. Reply using the claim to acknowledge the task in its original
+channel. Release abandoned work with `set_slide_activity(active=false, session_id=...)`.
 
 Stale concurrent edits are rejected; agents must re-read and reconcile. There is no
 silent source merge. Access checks, writes and revocation share a cross-process lock.

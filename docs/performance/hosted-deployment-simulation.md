@@ -40,7 +40,10 @@ and **no Domain attribute** from the workspace origin. The browser verifies that
 it is host-only and inaccessible to JavaScript. Actual HTTPS requests to the
 preview sibling are observed with no workspace cookie, including an independent
 top-level navigation to the preview origin. The probe uses an invalid synthetic
-capability and receives 404; ordinary authorized preview assets also load.
+capability and receives 404. The browser also records the URL of a successfully
+loaded preview script, clears only the scoped preview cookie and repeats that
+exact URL. The replay receives 404. The test verifies that the login cookie and
+the preview proof appear in none of the observed preview URLs.
 
 The negative control deliberately installs a parent-domain cookie and confirms
 that the browser sends it to the preview sibling. This demonstrates why actual
@@ -49,8 +52,9 @@ isolation. The negative control uses only a disposable fictional cookie.
 
 Existing capability tests check the expected artifact and revision, modified and
 missing files, traversal, unsupported methods, expired signatures and invalid
-tokens. No full capability URL is included in this evidence or a saved browser
-trace.
+tokens. The session exchange places its proof in a POST body and sets a
+host-only, Secure, HttpOnly, partitioned cookie. The stable path for that preview
+contains only a public identifier and metadata about the resource.
 
 ## Logging evidence and limits
 
@@ -64,9 +68,10 @@ trace.
 
 Do not describe these results as verified provider-side redaction. On a real
 staging account, inspect each enabled logging destination and its configured
-retention, then send one synthetic preview capability. Record only whether its
-marker was retained, the stream name and the retention setting; do not copy the
-capability itself into tickets or screenshots. Repeat the actual host-only cookie
+retention. Use a fictional preview to check whether the provider records
+request bodies, response bodies, or cookies, then verify that a URL alone
+receives 404 from a clean browser profile. Record only the outcome, stream
+name and retention setting. Repeat the actual host-only cookie
 check in browser Network tools after sign-in. Recheck the exact public invitation
 landing, protected continuation, provider policy/MFA, least-privilege token scope
 and authenticator recovery before enabling either invitation flag in production.

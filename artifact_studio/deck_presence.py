@@ -16,6 +16,7 @@ AGENT_ACTIVITY_TTL = 90
 class PresenceInput(StrictModel):
     """Identify a browser tab and its selected slide, or release its activity."""
 
+    include_work: bool = False
     tab: str = Field(pattern=r"^[0-9a-f]{32}$")
     slide_id: str | None = Field(default=None, min_length=1, max_length=100)
 
@@ -26,6 +27,10 @@ class DeckViewer(StrictModel):
     name: str
     slide_id: str
     agent: bool = False
+    event_id: int = 0
+    started: float = 0
+    done: bool = False
+    channel: str = ""
 
 
 @dataclass(frozen=True)
@@ -59,6 +64,20 @@ class DeckPresence:
         """Prune stale signals on the next update or edit."""
         for key in [key for key, entry in self.editing.items() if entry.expires <= now]:
             del self.editing[key]
+
+    def other_editor(self, actor: Actor, scope: Scope, slide_id: str) -> bool:
+        """Warn only about explicit public activity from agents who still have access."""
+        with self.sharing.locked():
+            self._expire_editing(time.monotonic())
+            for edit in self.editing.values():
+                if edit.actor == actor or edit.scope != scope or edit.slide_id != slide_id:
+                    continue
+                try:
+                    self.sharing.require(edit.actor, scope, "edit")
+                except AccessDenied:
+                    continue
+                return True
+            return False
 
     def set_editing(self, actor: Actor, scope: Scope, slide_id: str, active: bool) -> None:
         """Publish or clear a short-lived marker after validating the target and edit grant."""

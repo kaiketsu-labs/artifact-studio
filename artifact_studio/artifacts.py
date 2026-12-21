@@ -34,7 +34,7 @@ from .artifact_models import (
     ProjectView,
 )
 from .discovery import matches, page
-from .models import ElementGroupTarget, Feedback, FeedbackFile, FeedbackWorkflow
+from .models import ElementGroupTarget, Feedback, FeedbackFile, FeedbackWorkflow, StepTarget
 from .storage import SAFE_ID, ConflictError, Store, decode_attachments, digest, replace_text
 
 LEGACY_PROJECT = "legacy-presentations"
@@ -49,7 +49,11 @@ def write_legacy_project(db: sqlite3.Connection, deck_id: str, project_id: str) 
     """Record membership in an existing project in the caller's transaction."""
     if (
         project_id != LEGACY_PROJECT
-        and db.execute("SELECT 1 FROM artifact_projects WHERE id=?", (project_id,)).fetchone()
+        and db.execute(
+            "SELECT 1 FROM artifact_projects WHERE id=? AND id NOT IN "
+            "(SELECT item FROM library_trash WHERE kind='project')",
+            (project_id,),
+        ).fetchone()
         is None
     ):
         raise FileNotFoundError("Project does not exist.")
@@ -355,7 +359,9 @@ class ArtifactStore:
         if project_id == LEGACY_PROJECT:
             return ProjectView(id=project_id, title="Presentations", legacy=True)
         row = db.execute(
-            "SELECT document FROM artifact_projects WHERE id=?", (project_id,)
+            "SELECT document FROM artifact_projects WHERE id=? AND id NOT IN "
+            "(SELECT item FROM library_trash WHERE kind='project')",
+            (project_id,),
         ).fetchone()
         if row is None:
             raise FileNotFoundError("Project does not exist.")
@@ -386,7 +392,9 @@ class ArtifactStore:
             project_ids = [
                 cast(str, row[0])
                 for row in db.execute(
-                    "SELECT id,json_extract(document,'$.title') FROM artifact_projects ORDER BY id"
+                    "SELECT id,json_extract(document,'$.title') FROM artifact_projects "
+                    "WHERE id NOT IN (SELECT item FROM library_trash WHERE "
+                    "kind='project') ORDER BY id"
                 )
                 if matches(query, cast(str, row[0]), cast(str, row[1]))
             ]
@@ -397,7 +405,8 @@ class ArtifactStore:
             counts = {
                 cast(str, row[0]): cast(int, row[1])
                 for row in db.execute(
-                    "SELECT project_id,COUNT(*) FROM artifact_items GROUP BY project_id"
+                    "SELECT project_id,COUNT(*) FROM artifact_items WHERE id NOT IN "
+                    "(SELECT item FROM library_trash WHERE kind='artifact') GROUP BY project_id"
                 )
             }
         include_legacy = matches(query, LEGACY_PROJECT, "Presentations")
@@ -573,6 +582,10 @@ class ArtifactStore:
 
     def _row(self, db: sqlite3.Connection, artifact_id: str) -> sqlite3.Row | None:
         """Retrieve registry state while validating the identifier even for missing rows."""
+        if db.execute(
+            "SELECT 1 FROM library_trash WHERE kind='artifact' AND item=?", (artifact_id,)
+        ).fetchone():
+            raise FileNotFoundError("This artifact is in Trash.")
         return db.execute(
             "SELECT * FROM artifact_items WHERE id=?", (self._id(artifact_id),)
         ).fetchone()
@@ -970,8 +983,9 @@ class ArtifactStore:
                 cast(str, row[0])
                 for row in db.execute(
                     "SELECT id,json_extract(document,'$.title'),json_extract(document,'$.kind') "
-                    "FROM artifact_items "
-                    + ("WHERE project_id=? " if project_id else "")
+                    "FROM artifact_items WHERE id NOT IN "
+                    "(SELECT item FROM library_trash WHERE kind='artifact') "
+                    + ("AND project_id=? " if project_id else "")
                     + ("ORDER BY rowid" if registration_order else "ORDER BY id"),
                     (project_id,) if project_id else (),
                 )
@@ -1420,7 +1434,16 @@ class ArtifactStore:
     def _legacy_feedback(self, artifact: ArtifactView, event: Feedback) -> ArtifactFeedback:
         """Preserve legacy event IDs and targets in the common review envelope."""
         target = ArtifactTarget(kind="slide", slide_id=event.slide_id) if event.slide_id else None
-        if event.target:
+        if isinstance(event.target, StepTarget):
+            target = ArtifactTarget(
+                kind="slide",
+                slide_id=event.slide_id,
+                step=event.target.step,
+                label=event.target.label,
+                x=event.target.x,
+                y=event.target.y,
+            )
+        elif event.target:
             anchors = (
                 event.target.elements
                 if isinstance(event.target, ElementGroupTarget)
@@ -1430,6 +1453,7 @@ class ArtifactStore:
                 ArtifactTarget(
                     kind="element",
                     slide_id=event.slide_id,
+                    step=anchor.step,
                     selector=anchor.selector,
                     label=anchor.label,
                     quote=anchor.quote,
@@ -1441,7 +1465,13 @@ class ArtifactStore:
                 for anchor in anchors
             ]
             target = (
-                ArtifactTarget(kind="group", label=event.target.label, elements=elements)
+                ArtifactTarget(
+                    kind="group",
+                    label=event.target.label,
+                    elements=elements,
+                    step=event.target.step,
+                    slide_id=event.slide_id,
+                )
                 if isinstance(event.target, ElementGroupTarget)
                 else elements[0]
             )

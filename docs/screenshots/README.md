@@ -110,3 +110,9 @@ the managed host cannot launch the production renderer's OS isolation. The slide
 preview itself uses the actual iframe endpoint. No user collection is opened.
 
 [capture_slide_designs.py](../../scripts/capture_slide_designs.py) publishes three fictional whole-slide directions through the real MCP tool, then uses the real preview, hover, compare, choose and History controls. The [inventory](slide-designs-captures.json) records seven captures with viewports and byte hashes: [editor](../assets/slide-designs.png), [hover](slide-designs-hover.png), [comparison](slide-designs-compare.png), [narrow](slide-designs-mobile.png), [dark](slide-designs-dark.png), [chosen](slide-designs-chosen.png) and [History](slide-designs-history.png). Frozen proposal documents are real. Only the unrelated existing revision-timeline thumbnail uses a fictional PNG because its production renderer requires OS isolation unavailable on managed capture hosts. The earlier [UX prototype](../prototypes/slide-alternatives/README.md) records design exploration; these captures show the implementation.
+
+## Library and slide review
+
+- [Move to Trash on a narrow screen](library-trash-menu.png) shows the action on a fictional artifact. The library menu tests cover cancel, restore and permanent deletion.
+- [Agent working on a slide](review-agent-working.png) shows a claimed comment in the filmstrip and discussion. The agent activity journey verifies that the status clears on save.
+- [Review a build step](review-build-step.png) shows the selected click and its linked feedback. The step review journeys exercise keyboard navigation, reopening and presenter synchronization.

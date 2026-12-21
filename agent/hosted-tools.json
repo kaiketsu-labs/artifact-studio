@@ -1649,7 +1649,7 @@
     },
     {
       "name": "revise_slide",
-      "description": "Edit one slide with the hash you read; conflicts must be re-read and reconciled.",
+      "description": "Edit one slide using its expected hash. Pass your claim session_id to mark work saved.",
       "input_schema": {
         "properties": {
           "deck_id": {
@@ -1670,6 +1670,11 @@
           },
           "patch_json": {
             "title": "Patch Json",
+            "type": "string"
+          },
+          "session_id": {
+            "default": "",
+            "title": "Session Id",
             "type": "string"
           }
         },
@@ -1754,6 +1759,11 @@
           "active": {
             "title": "Active",
             "type": "boolean"
+          },
+          "session_id": {
+            "default": "",
+            "title": "Session Id",
+            "type": "string"
           }
         },
         "required": [
@@ -1765,9 +1775,7 @@
         "type": "object"
       },
       "output_schema": {
-        "additionalProperties": {
-          "type": "integer"
-        },
+        "additionalProperties": true,
         "title": "set_slide_activityDictOutput",
         "type": "object"
       },

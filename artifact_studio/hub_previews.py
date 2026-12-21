@@ -418,7 +418,8 @@ def request_cover(
         raise ValueError("Invalid artifact ID.")
     with store.connect() as db:
         row = db.execute(
-            "SELECT json_extract(document, '$.kind') AS kind FROM artifact_items WHERE id=?",
+            "SELECT json_extract(document, '$.kind') AS kind FROM artifact_items WHERE id=? "
+            "AND id NOT IN (SELECT item FROM library_trash WHERE kind='artifact')",
             (artifact_id,),
         ).fetchone()
     if row is not None:

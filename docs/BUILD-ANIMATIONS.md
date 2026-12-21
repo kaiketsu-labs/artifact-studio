@@ -28,6 +28,14 @@ The bar and counter start together when build 1 is revealed. The result appears 
 | `data-animate-delay="1200"` | Nonnegative milliseconds from this build's activation, inherited from the nearest ancestor; default zero. An animation also waits for any remaining delay of enclosing build groups. An already visible parent adds no new wait. Delays are not added together. |
 | `data-reveal="blur"` | Keeps an unrevealed build visibly blurred instead of invisible. |
 
+## Review a specific build
+
+In the editor, use the slider beneath a slide with numbered builds. **Home** shows Start, the arrow keys move one click, and **End** shows the last click. **Replay step** plays the selected transition. **Return to full slide** clears the step selection.
+
+Comments include the chosen click alongside their original revision. Select the step chip on a comment to reopen it. For custom slides, click the preview to mark a point. Use a slide’s [interactive state hooks](INTERACTIVE-HTML.md) to expose its steps. Agents can pass `target.step` from `read_feedback` as `stage` to `capture_slide`, including zero for Start.
+
+## Entry and playback
+
 For a brief entry sequence, mark each card with `data-auto-reveal` and use absolute delays from entry. Keep later audience-controlled content in numbered builds:
 
 ```html

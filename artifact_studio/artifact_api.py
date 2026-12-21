@@ -22,9 +22,11 @@ from .designs.library import DesignLibrary
 from .designs.library_api import design_library_routes
 from .feedback_previews import feedback_image_response
 from .hub_previews import cover_metadata, render_library_cover, request_cover
+from .library_trash import trash_routes
 from .models import FeedbackWorkflow, ModeInput, SlideSeenInput, StrictModel
 from .multiplayer_access import Sharing
 from .navigation import Navigation, NavigationSnapshot, NavigationVisit
+from .preview_session import preview_handle, preview_response
 from .project_tree import ProjectTree, TreeChange, TreeView
 from .review import Reviews
 from .storage import Store
@@ -193,6 +195,7 @@ def artifact_routes(get_store: Callable[[], Store]) -> APIRouter:
         """Organize projects and nested folders without changing artifact membership."""
         return ProjectTree(get_store()).change(body)
 
+    router.include_router(trash_routes(lambda _: nullcontext(get_store())))
     router.include_router(design_library_routes(lambda _: nullcontext(get_store())))
 
     @router.get("/api/hub/context")
@@ -297,10 +300,14 @@ def artifact_routes(get_store: Callable[[], Store]) -> APIRouter:
         version = revision or service.get_artifact(artifact_id).revision
         hosted = getattr(request.app.state, "hosted_previews", None)
         origin = hosted.public_url if hosted else str(request.base_url).rstrip("/")
-        resource_root = hosted.issue(artifact_id, version) if hosted else None
+        if hosted:
+            proof = hosted.issue(artifact_id, version)
+            root = f"{hosted.preview_url}/_preview/{preview_handle(proof)}"
+            document = preview_document(service, artifact_id, origin, version, root)
+            return preview_response(document, origin, root, proof, artifact_id, version)
         return HTMLResponse(
-            preview_document(service, artifact_id, origin, version, resource_root),
-            headers=preview_headers(artifact_id, version, origin, resource_root),
+            preview_document(service, artifact_id, origin, version),
+            headers=preview_headers(artifact_id, version, origin),
         )
 
     def serve_file(

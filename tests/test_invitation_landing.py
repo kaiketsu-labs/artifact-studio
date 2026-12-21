@@ -25,6 +25,7 @@ from artifact_studio.authentication import AuthenticationError, Principal
 from artifact_studio.invitation_provisioning import InvitationProvisioning
 from artifact_studio.multiplayer import create_app
 from artifact_studio.multiplayer_access import Scope
+from artifact_studio.preview_session import COOKIE
 from artifact_studio.shared_editor import create_shared_editor
 from artifact_studio.unified import UnifiedStudio
 from tests.invitation_https_fixture import FictionalEdge
@@ -158,6 +159,13 @@ def test_simulated_host_only_login_recovery_and_preview_cookie_isolation(
     caplog.set_level(logging.INFO, logger="artifact_studio.hosted.requests")
     with browser_journey(app, cookie_session=True) as journey:
         page = journey.page
+        preview_urls: list[str] = []
+        page.on(
+            "request",
+            lambda request: (
+                preview_urls.append(request.url) if "/_preview/" in request.url else None
+            ),
+        )
         page.goto(ORIGIN + "/_invitation#invite=" + invitation["token"])
         page.get_by_role("button", name="Continue to sign in").click()
         expect(page).to_have_url(LOGIN + "/sign-in")
@@ -188,6 +196,19 @@ def test_simulated_host_only_login_recovery_and_preview_cookie_isolation(
         expect(frame.get_by_text("Fictional source", exact=True)).to_be_visible()
         root = frame.locator("script[data-artifact-root]").get_attribute("data-artifact-root")
         assert root is not None and root.startswith("https://preview.example.test/_preview/")
+        preview_cookie = next(c for c in page.context.cookies() if c.get("name") == COOKIE)
+        proof = preview_cookie.get("value")
+        assert proof
+        assert preview_cookie.get("domain") == "preview.example.test"
+        assert preview_cookie.get("secure") and preview_cookie.get("httpOnly")
+        assert preview_urls and all(proof not in url and value not in url for url in preview_urls)
+        assert any(url.endswith("/session") for url in preview_urls)
+        bridge = next(url for url in preview_urls if url.endswith("/web/artifact-bridge.js"))
+        page.context.clear_cookies(name=COOKIE)
+        denied = page.context.new_page()
+        replay = denied.goto(bridge)
+        assert replay and replay.status == 404
+        denied.close()
         # Use browser navigation for the cookie-policy probe. Workspace CSP
         # intentionally prohibits arbitrary cross-origin fetches from the shell.
         probe = page.context.new_page()
@@ -236,7 +257,7 @@ def test_simulated_host_only_login_recovery_and_preview_cookie_isolation(
             if record.name == "artifact_studio.hosted.requests"
         )
         assert "kind=preview" in diagnostic_text and "kind=workspace" in diagnostic_text
-        assert value not in diagnostic_text
+        assert value not in diagnostic_text and proof not in diagnostic_text
         assert invitation["token"] not in diagnostic_text
         assert root not in diagnostic_text and "alice@example.test" not in diagnostic_text
         probe.close()

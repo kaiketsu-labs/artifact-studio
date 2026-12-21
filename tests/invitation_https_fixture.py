@@ -162,6 +162,10 @@ class EdgeHandler(BaseHTTPRequestHandler):
             self.reply(302, headers={"Location": destination})
             return
         headers = dict(self.headers.items())
+        # The edge forwards the browser's cookies only. Never let TestClient add
+        # credentials it cached while proxying a previous request.
+        if self.headers.get("Cookie") is None:
+            headers["Cookie"] = ""
         if authenticated and (not edge.cookie_session or host == "studio.example.test"):
             headers["X-Fixture-Auth"] = edge.identity
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))

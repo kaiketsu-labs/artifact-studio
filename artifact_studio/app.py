@@ -50,6 +50,7 @@ from .authentication import Principal, load_auth_provider
 from .autosync import AutoSync, SyncStatus
 from .chat_references import chat_reference_routes
 from .deck_edit_api import DeckID, SlideID, deck_edit_routes
+from .deck_presence import DeckViewer
 from .delivery_reviews import (
     SelfRevision,
     delivery_review_routes,
@@ -153,6 +154,7 @@ from .review import ReviewHookInput, ReviewHookReply, Reviews
 from .sections import Sections, section_layout
 from .security_check import SecurityReport, security_report
 from .share_api import sharing_routes
+from .slide_activity import activity_snapshot, set_activity
 from .storage import ConflictError, Store, digest
 from .text_review import check_slide_text as review_captured_text
 from .tool_server import ToolServer
@@ -1470,11 +1472,13 @@ def revise_slide(
     patch: SlidePatch,
     include_content: bool = False,
     embed_assets: bool = False,
+    session_id: str = "",
 ) -> SlideView | SlideReceipt:
     """Edit a slide; compact receipts retain original hashes/status on exact retries.
     include_content=True adds original source and current released discussion. Legacy revisions
     lacking visual receipts require a fresh read and reconciliation. embed_assets=True embeds
     local interactive dependencies; send references, not base64 binaries.
+    Pass your claim or activity session_id to finish that work on a saved revision.
     """
     result = store.revise_view(
         deck_id,
@@ -1485,8 +1489,36 @@ def revise_slide(
         prepare_interactive=(lambda source: prepare_document(store, deck_id, source))
         if embed_assets
         else None,
+        activity_session=session_id,
     )
     return slide_write_response(deck_id, result, include_content)
+
+
+@mcp.tool(annotations=WRITE)
+@tool_errors
+def set_slide_activity(
+    deck_id: str, slide_id: str, active: bool, session_id: str = "", agent_name: str = "Agent"
+) -> dict[str, object]:
+    """Show slide work for 90 seconds. Refresh while editing and clear on release.
+
+    Use the same session_id with claim_feedback and revise_slide.
+    """
+    return set_activity(store, deck_id, slide_id, active, session_id, agent_name)
+
+
+@mcp.tool(annotations=WRITE)
+@tool_errors
+def claim_feedback(
+    deck_id: str,
+    event_id: Annotated[int, Field(gt=0)],
+    session_id: str,
+    agent_name: str = "Agent",
+) -> dict[str, object]:
+    """Claim a released slide comment for ten minutes. Pass the session_id to revise_slide.
+
+    Renew by repeating this call. Clear abandoned work with set_slide_activity(active=False).
+    """
+    return set_activity(store, deck_id, "", True, session_id, agent_name, event=event_id)
 
 
 @mcp.tool(annotations=READ)
@@ -1879,6 +1911,7 @@ async def local_writes(request: Request, call_next: RequestResponseEndpoint) -> 
         request.method not in {"GET", "HEAD", "OPTIONS"}
         and origin
         and origin != str(request.base_url).rstrip("/")
+        and not getattr(request.state, "preview_exchange", False)
     ):
         return JSONResponse(
             {"detail": "Only local same-origin writes are accepted."}, status_code=403
@@ -2021,6 +2054,12 @@ def answer_slide_question(
 ) -> Feedback:
     """Submit the human's selected or written answer using the existing delivery mode."""
     return Questions(store).answer(deck_id, slide_id, event_id, body)
+
+
+@app.get("/api/decks/{deck_id}/activity", response_model_exclude_defaults=True)
+def slide_activity(deck_id: DeckID) -> list[DeckViewer]:
+    """Return local activity separately from the deck's revision cache."""
+    return activity_snapshot(store, deck_id)
 
 
 @app.get("/api/removed-presentations")

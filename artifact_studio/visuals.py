@@ -329,7 +329,14 @@ def snapshot(
     page_design: PageDesign | None = None,
 ) -> Snapshot:
     """Embed bounded local assets and exclude private context from the renderer document."""
-    if slide.interactive_html and options.stage not in {None, 0}:
+    if (
+        slide.interactive_html
+        and options.stage not in {None, 0}
+        and (
+            "data-steps" not in slide.interactive_html.lower()
+            or "artifactStudioSetState" not in slide.interactive_html
+        )
+    ):
         raise ValueError(
             "Custom interactive slides use stage 0 plus elapsed_ms, or null for final."
         )

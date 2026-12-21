@@ -70,10 +70,14 @@
       $('.sd-current-label').innerHTML=`<span class="sd-preview-state ${current?'in-slide':''}" ${current?'role="img" aria-label="Chosen design"':''}>${current?icon('check'):'Preview'}</span><strong>${escape(item.name)}</strong>`;
       $('[data-sd-use]').hidden=current;$('[data-sd-keep]').textContent=group.pending?'Dismiss suggestions':'Back to current';
       $('.sd-decision').hidden=!canDecide()||!group.pending&&current;
-      $('.sd-conflict').hidden=!group.stale||reviewed;$('.sd-conflict').textContent='The slide changed since these designs. Compare with the current slide before replacing it.';
+      $('.sd-conflict').hidden=!group.stale||reviewed;$('.sd-conflict').textContent='The slide changed after these designs were prepared. Open Compare to review the latest version before replacing it.';
       renderOptions();renderOverlay();mountCards();
       for(const button of tray.querySelectorAll('button'))button.disabled=busy;
-      if(!current&&group.stale&&!reviewed)$('[data-sd-use]').disabled=true;
+      const blocked=!current&&group.stale&&!reviewed;
+      $('[data-sd-use]').disabled=busy||blocked;
+      $('[data-sd-use]').title=blocked?'Open Compare to review the latest slide first.':'';
+      $('[data-sd-use]').setAttribute('aria-describedby','sd-changed-slide');
+      $('.sd-conflict').id='sd-changed-slide';
       if(comparison.open)renderComparison();
     }
     async function load({force=false,setId=null,intent=interactionEpoch}={}){
@@ -179,7 +183,18 @@
             if(scope!==at)return;await afterDecision(undo,target);await load({force:true});trayOpen=!!group?.pending;render();focusControl();
           }finally{busy=false;onBusy(false);render();}
         }});focusControl();
-      }catch(error){if(error.status)request=null;if(at===scope){$('.sd-error').textContent=error.message;cmp('.sd-compare-error').textContent=error.message;notify(error.message,true);}}
+      }catch(error){if(error.status)request=null;
+        if(at===scope){
+          let message=error.message;
+          if(error.status===409){
+            reviewed=false;
+            await load({force:true});
+            if(at!==scope)return;
+            message='The slide or its design options changed. Open Compare to review the latest slide before choosing a design.';
+            if(comparison.open)comparison.close();
+          }
+          $('.sd-error').textContent=message;cmp('.sd-compare-error').textContent=message;notify(message,true);
+        }}
       finally{busy=false;onBusy(false);if(at===scope)render();}
     }
     async function history(dialog,target){

@@ -59,6 +59,17 @@ SECRET_NAMES = frozenset({"credentials.json", "secrets.json", "secrets.txt", ".e
 PATH_KEYS = frozenset({"path", "local_path", "source_path", "original_source_path", "source_root"})
 
 
+class TrashedItem(StrictModel):
+    """Preserve library visibility across current-source recovery."""
+
+    kind: Literal["folder", "project", "presentation", "artifact"]
+    item: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,99}$")
+    title: str
+    batch: str = Field(pattern=r"^[a-f0-9]{32}$")
+    is_root: Literal[0, 1]
+    removed: str
+
+
 class PortableWorkspace(StrictModel):
     """Public navigation metadata needed to recover database-only legacy memberships."""
 
@@ -66,6 +77,7 @@ class PortableWorkspace(StrictModel):
     version: Literal[1] = 1
     source_root: str = ""
     legacy_projects: dict[str, str] = Field(default_factory=dict, max_length=10_000)
+    library_trash: list[TrashedItem] = Field(default_factory=list, max_length=50_000)
     archived_decks: dict[str, str] = Field(default_factory=dict, max_length=10_000)
     archived_designs: list[str] = Field(default_factory=list, max_length=10_000)
     default_design: str = ""
@@ -476,7 +488,14 @@ class WorkspaceRecovery:
         """Return upload-safe current metadata for future complete collection snapshots."""
         if synchronize:
             with self.store.connect() as db:
-                ids = [cast(str, row[0]) for row in db.execute("SELECT id FROM artifact_items")]
+                ids = [
+                    cast(str, row[0])
+                    for row in db.execute(
+                        "SELECT id FROM "
+                        "artifact_items WHERE id NOT IN "
+                        "(SELECT item FROM library_trash WHERE kind='artifact')"
+                    )
+                ]
             for artifact_id in ids:
                 _ = self.registry.get_artifact(artifact_id)
         with self.store.connect() as db:
@@ -484,6 +503,10 @@ class WorkspaceRecovery:
                 cast(str, row[0]): cast(str, row[1])
                 for row in db.execute("SELECT artifact_id,project_id FROM artifact_legacy_projects")
             }
+            trash = [
+                TrashedItem.model_validate(dict(row))
+                for row in db.execute("SELECT * FROM library_trash ORDER BY kind,item")
+            ]
             archived = {
                 cast(str, row[0]): cast(str, row[1])
                 for row in db.execute("SELECT deck,archived_at FROM archived_decks")
@@ -499,6 +522,7 @@ class WorkspaceRecovery:
                 source_root=str(self.store.root),
                 legacy_projects=memberships,
                 archived_decks=archived,
+                library_trash=trash,
                 archived_designs=designs,
                 default_design=cast(str, default[0]) if default else "",
             ).model_dump_json(indent=2)
@@ -610,6 +634,14 @@ class WorkspaceRecovery:
             raise ValueError("An artifact and presentation cannot share the same ID.")
         if not projects and not presentations:
             raise ValueError("The source contains no recoverable projects or presentations.")
+        identities = {
+            "presentation": set(presentations),
+            "artifact": {item.id for item in artifacts},
+            "project": project_ids,
+            "folder": {node.id for node in tree.nodes if node.kind == "folder"},
+        }
+        if any(t.item not in identities[t.kind] for t in portable.library_trash):
+            raise ValueError("Trash contains a missing item.")
         for deck_id in [*portable.archived_decks, *portable.archived_designs]:
             if _identifier(deck_id) not in presentations:
                 raise ValueError("Archived visibility references a missing presentation.")
@@ -940,6 +972,18 @@ class WorkspaceRecovery:
             for artifact_id, project_id in portable.legacy_projects.items():
                 _ = db.execute(
                     "INSERT INTO artifact_legacy_projects VALUES (?,?)", (artifact_id, project_id)
+                )
+            for entry in portable.library_trash:
+                _ = db.execute(
+                    "INSERT INTO library_trash VALUES (?,?,?,?,?,?)",
+                    (
+                        entry.kind,
+                        entry.item,
+                        entry.title,
+                        entry.batch,
+                        entry.is_root,
+                        entry.removed,
+                    ),
                 )
             for deck_id, archived_at in portable.archived_decks.items():
                 _ = db.execute("INSERT INTO archived_decks VALUES (?,?)", (deck_id, archived_at))

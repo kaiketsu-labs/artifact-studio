@@ -92,3 +92,14 @@ test('thread audience follows current permission and never routes private replie
   assert.equal(replyRecipient(message,info).assigned,'');
   assert.equal(replyRecipient(message,info,'private').allowed,false);
 });
+
+test('step comments stay tied to the reviewed revision and round-trip point coordinates', async()=>{
+  const sent=[];
+  const chat=create({api:async(path,body)=>{sent.push(body);return {id:sent.length};}});
+  const target={kind:'slide',step:0,x:0.2,y:0.75,label:'Slide · Start'};
+  await chat.send('deck',{slideId:'cover',message:'Align this',requestId:'review-start',
+    contentHash:'artifact-v1',slideContentHash:'slide-v1',target});
+  assert.deepEqual(sent[0].target,{...target,slide_id:'cover'});
+  assert.equal(sent[0].slide_content_hash,'slide-v1');
+  assert.equal(sent[0].content_hash,'artifact-v1');
+});

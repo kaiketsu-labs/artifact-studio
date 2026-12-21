@@ -58,8 +58,8 @@ def security_report(config: DeploymentConfig, *, scoped_sharing: bool = False) -
             id="preview_boundary",
             status="pass",
             title="Preview resources isolated",
-            detail="Separate HTTPS origins are configured. Preview links are restricted to "
-            "one revision and expire after one hour or a restart.",
+            detail="Each preview uses a separate HTTPS origin and a cookie restricted to "
+            "one revision for up to an hour.",
         ),
         SecurityCheck(
             id="mfa",
@@ -86,9 +86,9 @@ def security_report(config: DeploymentConfig, *, scoped_sharing: bool = False) -
         SecurityCheck(
             id="logs",
             status="unverified",
-            title="Keep preview links out of logs",
-            detail="The hosted Compose override disables access logs. Check tunnel and proxy "
-            "logs too: preview URLs contain temporary access tokens.",
+            title="Keep preview credentials out of logs",
+            detail="Preview URLs contain a public identifier. Verify that edge and proxy logs "
+            "omit cookies, request bodies and response bodies.",
         ),
         SecurityCheck(
             id="recovery",

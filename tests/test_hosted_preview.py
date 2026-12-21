@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from artifact_studio.artifact_preview import preview_document, preview_headers
 from artifact_studio.artifacts import ArtifactStore
 from artifact_studio.hosted_preview import HostedPreviewService, hosted_preview_router
+from artifact_studio.preview_session import COOKIE, preview_handle
 from artifact_studio.storage import Store
 
 
@@ -25,7 +26,8 @@ def test_capability_files_verify_only_returned_bytes(
     project = store.create_project("Fictional resource budget")
     artifact = store.register_artifact(project.id, "Budget", source, "tiny.txt")
     service = HostedPreviewService(store, "https://studio.example", "https://preview.example")
-    capability = service.issue(artifact.id, artifact.revision)
+    proof = service.issue(artifact.id, artifact.revision)
+    capability = service.preview_url + "/_preview/" + preview_handle(proof)
     target = store.resolve_file(artifact.id, "tiny.txt", artifact.revision)
     (target.parent / "undeclared.txt").write_text("not in this revision")
 
@@ -36,6 +38,10 @@ def test_capability_files_verify_only_returned_bytes(
     app = FastAPI()
     app.include_router(hosted_preview_router(service))
     client = TestClient(app, base_url="https://preview.example")
+    assert (
+        client.post(capability + "/session", content=proof, headers={"origin": "null"}).status_code
+        == 204
+    )
     files = f"{capability}/api/artifacts/{artifact.id}/revisions/1/files"
     for _ in range(8):
         response = client.head(f"{files}/tiny.txt")
@@ -81,12 +87,33 @@ def test_hosted_capability_scope_and_expiry(tmp_path: Path) -> None:
     service = HostedPreviewService(
         store, "https://studio.example", "https://preview.example", ttl=60
     )
-    root = service.issue(artifact.id, artifact.revision)
+    proof = service.issue(artifact.id, artifact.revision)
+    root = service.preview_url + "/_preview/" + preview_handle(proof)
     path = urlsplit(root).path
     files = f"{path}/api/artifacts/{artifact.id}/revisions/1/files"
     app = FastAPI()
     app.include_router(hosted_preview_router(service))
     client = TestClient(app, base_url="https://preview.example")
+    url = f"{files}/app.js"
+    assert proof not in url
+    assert client.get(url).status_code == 404
+    assert (
+        client.get(url, headers={"cookie": f"{COOKIE}={preview_handle(proof)}"}).status_code == 404
+    )
+    assert (
+        client.get(url, headers={"cookie": f"{COOKIE}={service.issue(artifact.id, 1)}"}).status_code
+        == 404
+    )
+    assert client.post(path + "/session", content=proof).status_code == 404
+    assert (
+        client.post(path + "/session", content="fake", headers={"origin": "null"}).status_code
+        == 404
+    )
+    session = client.post(path + "/session", content=proof, headers={"origin": "null"})
+    assert session.status_code == 204
+    cookie = session.headers["set-cookie"].lower()
+    assert "domain=" not in cookie and "httponly" in cookie and "secure" in cookie
+    assert "partitioned" in cookie and "samesite=none" in cookie and f"path={path}/" in cookie
     response = client.get(f"{files}/app.js", headers={"Origin": "null"})
     assert response.status_code == 200
     assert response.text == 'import "./other.js"'
@@ -124,3 +151,30 @@ def test_hosted_capability_scope_and_expiry(tmp_path: Path) -> None:
 
     with patch("artifact_studio.hosted_preview.time.time", return_value=time.time() + 63):
         assert client.get(f"{files}/app.js").status_code == 404
+        assert (
+            client.post(path + "/session", content=proof, headers={"origin": "null"}).status_code
+            == 404
+        )
+
+
+def test_pinned_font_credentials_stay_out_of_css_and_html(tmp_path: Path) -> None:
+    """Only embed the font from this revision's own source tree, preserving scripts."""
+    from artifact_studio.artifact_preview import preview_fonts
+
+    store = ArtifactStore(Store(tmp_path / "workspace", tmp_path / "state/review.sqlite3"))
+    source = tmp_path / "fonts"
+    (source / "theme").mkdir(parents=True)
+    (source / "font.woff2").write_bytes(b"fictional bytes")
+    style = "@font-face{font-family: Fixture;src:url(../font.woff2)}"
+    script = f"<script>const text = '{style}';</script>"
+    markup = f"<style>{style}</style>{script}"
+    (source / "theme/index.html").write_text(markup)
+    project = store.create_project("Fictional fonts")
+    view = store.register_artifact(project.id, "Fonts", source, "theme/index.html")
+    rendered = preview_fonts(markup.encode(), store, view.id, 1, "theme/index.html")
+    assert rendered.count(b"data:font/woff2;base64,") == 1
+    assert script.encode() in rendered
+    sheet = preview_fonts(style.encode(), store, view.id, 1, "theme/main.css")
+    assert b"data:font/woff2;base64," in sheet
+    missing = style.replace("../font.woff2", "../../other/font.woff2").encode()
+    assert preview_fonts(missing, store, view.id, 1, "theme/main.css") != sheet

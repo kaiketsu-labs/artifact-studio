@@ -166,6 +166,8 @@ jobs:
               tests/integration/test_sharing_render.py
               tests/integration/test_element_mode_guard.py
               tests/integration/test_slide_designs.py
+              tests/integration/test_agent_activity.py
+              tests/integration/test_slide_step_review.py
               tests/integration/test_element_alternatives.py
               tests/integration/test_element_alternative_layout.py
               tests/integration/test_element_alternative_motion.py

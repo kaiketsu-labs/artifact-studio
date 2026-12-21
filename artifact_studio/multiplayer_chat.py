@@ -15,6 +15,7 @@ from pydantic import Field
 from . import review_controls
 from .artifact_models import ArtifactTarget
 from .artifacts import ArtifactStore
+from .deck_presence import DeckViewer
 from .designs.elements import ElementAlternatives
 from .designs.slides import SlideDesigns
 from .models import FileInput, StrictModel
@@ -136,6 +137,15 @@ class Conversations:
                     "ALTER TABLE conversations ADD COLUMN files TEXT NOT NULL DEFAULT '[]'"
                 )
 
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(conversations)")}
+            if "work_started" not in columns:
+                _ = db.execute(
+                    "ALTER TABLE conversations ADD COLUMN work_started REAL NOT NULL DEFAULT 0"
+                )
+            if "work_saved" not in columns:
+                _ = db.execute(
+                    "ALTER TABLE conversations ADD COLUMN work_saved INTEGER NOT NULL DEFAULT 0"
+                )
             if not any(
                 row["name"] == "proposal" for row in db.execute("PRAGMA table_info(conversations)")
             ):
@@ -882,22 +892,120 @@ class Conversations:
                 raise ConflictError("Another session is working on this request.")
             claim = cast(str, row["claim"]) if row["claimant"] == session_id else ""
             claim = claim or secrets.token_urlsafe(24)
-            expires = time.time() + 600
+            now = time.time()
+            expires = now + 600
+            started = row["work_started"] if row["claim_expires"] > now else now
             db.execute(
-                "UPDATE conversations SET claim=?,claimant=?,claim_expires=? WHERE id=?",
-                (claim, session_id, expires, event_id),
+                "UPDATE conversations SET claim=?,claimant=?,claim_expires=?,work_started=? "
+                "WHERE id=?",
+                (claim, session_id, expires, started or now, event_id),
             )
             result: dict[str, object] = {
                 "event_id": event_id,
                 "claim": claim,
                 "expires": expires,
             }
+            target = cast(dict[str, object] | None, json.loads(row["target"]))
+            slide_id = (target or {}).get("slide_id")
+            if isinstance(slide_id, str) and self.other_claim(
+                db, actor, scope, slide_id, session_id
+            ):
+                result["warning"] = "Another agent is working on this slide. Re-read before saving."
             if include_message:
                 message = self._public(row)
                 if context := self._shared_context(db, row):
                     message["shared_context"] = context
                 result["message"] = message
             return result
+
+    def other_claim(
+        self, db: sqlite3.Connection, actor: Actor, scope: Scope, slide_id: str, session_id: str
+    ) -> bool:
+        """Warn about concurrent shared work without exposing the contents of other requests."""
+        now = time.time()
+        rows = db.execute(
+            "SELECT c.*, a.person AS agent_owner FROM conversations c "
+            "JOIN agents a ON a.id=c.assigned WHERE c.workspace=? AND c.artifact=? "
+            "AND c.channel='shared' AND c.released=1 AND c.work_started>0 "
+            "AND c.completed=0 AND c.work_saved=0 AND c.claim_expires>? "
+            "AND a.expires>? AND a.revoked=0 AND json_extract(c.target, '$.slide_id')=? "
+            "AND (c.assigned<>? OR c.claimant<>?)",
+            (scope.workspace, scope.resource, now, now, slide_id, actor.agent, session_id),
+        )
+        for row in rows:
+            recipient = Actor(row["agent_owner"], row["assigned"])
+            if self.sharing.level(recipient, scope) >= LEVEL["edit"] and self._request_is_current(
+                db, scope, recipient, row
+            ):
+                return True
+        return False
+
+    def slide_work(self, actor: Actor, scope: Scope, selected: str) -> list[DeckViewer]:
+        """Return visible claims and completed work on the selected slide for a human reader."""
+        if actor.agent:
+            raise AccessDenied
+        with (
+            self.sharing.guard_presentation_snapshot(actor, scope.workspace, scope.resource),
+            self.sharing.connect() as db,
+        ):
+            rows = db.execute(
+                "SELECT c.id,c.channel,c.assigned,c.person,c.work_saved,c.work_started,"
+                "c.released,c.author,c.request_id,c.collaborator_request_generation,"
+                "a.name AS agent_name, a.person AS agent_owner, "
+                "json_extract(c.target, '$.slide_id') AS target_slide "
+                "FROM conversations c JOIN agents a ON a.id=c.assigned "
+                "WHERE c.workspace=? AND c.artifact=? AND c.released=1 AND c.work_started>0 "
+                "AND (c.channel='shared' OR c.person=?) AND target_slide IS NOT NULL AND "
+                "((c.work_saved=1 AND target_slide=?) OR (c.work_saved=0 AND c.completed=0 "
+                "AND c.claim_expires>? AND a.expires>? AND a.revoked=0)) ORDER BY c.id",
+                (scope.workspace, scope.resource, actor.person, selected, time.time(), time.time()),
+            )
+            result: list[DeckViewer] = []
+            for row in rows:
+                recipient = Actor(row["agent_owner"], row["assigned"])
+                if not row["work_saved"]:
+                    try:
+                        self.sharing.require(recipient, scope, "edit")
+                        if not self._request_is_current(db, scope, recipient, row):
+                            continue
+                    except AccessDenied:
+                        continue
+                result.append(
+                    DeckViewer(
+                        name=row["agent_name"],
+                        slide_id=row["target_slide"],
+                        agent=True,
+                        started=row["work_started"],
+                        event_id=-row["id"],
+                        done=bool(row["work_saved"]),
+                        channel=row["channel"],
+                    )
+                )
+            return result
+
+    def finish_slide_work(
+        self, actor: Actor, scope: Scope, slide_id: str, *, saved: bool, session_id: str = ""
+    ) -> None:
+        """End matching activity while keeping the claim available for an explicit chat reply."""
+        with self.sharing.guard(actor, scope, "edit"), self.sharing.connect() as db:
+            rows = db.execute(
+                "SELECT id, claimant FROM conversations WHERE workspace=? AND artifact=? "
+                "AND assigned=? AND work_started>0 AND completed=0 AND work_saved=0 "
+                "AND claim_expires>? AND json_extract(target, '$.slide_id')=?",
+                (scope.workspace, scope.resource, actor.agent, time.time(), slide_id),
+            ).fetchall()
+            sessions = {row["claimant"] for row in rows}
+            if not session_id and len(sessions) != 1:
+                return
+            _ = db.executemany(
+                "UPDATE conversations SET work_saved=?,work_started=CASE WHEN ? THEN work_started "
+                "ELSE 0 END WHERE id=?",
+                [
+                    (saved, saved, row["id"])
+                    for row in rows
+                    if not session_id or row["claimant"] == session_id
+                ],
+            )
 
     def _assigned(
         self, db: sqlite3.Connection, actor: Actor, scope: Scope, event_id: int
@@ -964,7 +1072,7 @@ class Conversations:
                     parent["proposal"],
                 ),
             )
-            db.execute("UPDATE conversations SET completed=1 WHERE id=?", (event_id,))
+            db.execute("UPDATE conversations SET completed=1,work_saved=1 WHERE id=?", (event_id,))
             row = db.execute(
                 "SELECT c.*,d.id AS cursor FROM conversations c "
                 "JOIN chat_delivery d ON d.message=c.id WHERE c.id=?",

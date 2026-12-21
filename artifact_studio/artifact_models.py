@@ -124,6 +124,7 @@ class ArtifactTarget(StrictModel):
     label: str = Field(default="", max_length=500)
     quote: str = Field(default="", max_length=10_000)
     section: str = Field(default="", max_length=500)
+    step: int | None = Field(default=None, ge=0, le=50, strict=True, exclude_if=lambda v: v is None)
     slide_id: str | None = None
     start: int | None = Field(default=None, ge=0)
     end: int | None = Field(default=None, ge=0)

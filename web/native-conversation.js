@@ -5,7 +5,7 @@
   const staleSlide = 'The slide changed. Review the current version first.';
   const editMarker = '\n\nEdit details:\n';
   const replacementMarker = '\nReplacement text:\n';
-  const anchorFields = ['selector', 'label', 'quote', 'section', 'start', 'end', 'x', 'y', 'width', 'height', 'region', 'viewport', 'state'];
+  const anchorFields = ['step', 'selector', 'label', 'quote', 'section', 'start', 'end', 'x', 'y', 'width', 'height', 'region', 'viewport', 'state'];
   const inChannel = (path, channel) => `${path}?${new URLSearchParams({channel})}`;
 
   /** Turn a leading shortcut into routing metadata, keeping the message and caret intact. */

@@ -73,9 +73,18 @@ class Navigation:
         with self.store.connect() as db:
             projects = {
                 cast(str, row["id"]): ProjectView.model_validate_json(cast(str, row["document"]))
-                for row in db.execute("SELECT id,document FROM artifact_projects")
+                for row in db.execute(
+                    "SELECT id,document FROM artifact_projects WHERE id NOT IN "
+                    "(SELECT item FROM library_trash WHERE kind='project')"
+                )
             }
-            archived = {cast(str, row[0]) for row in db.execute("SELECT deck FROM archived_decks")}
+            archived = {
+                cast(str, row[0])
+                for row in db.execute(
+                    "SELECT deck FROM archived_decks UNION SELECT item FROM library_trash "
+                    "WHERE kind='presentation'"
+                )
+            }
             assigned = {
                 cast(str, row[0])
                 for row in db.execute(
@@ -99,7 +108,9 @@ class Navigation:
     def _artifact(self, artifact_id: str) -> tuple[str, str, str]:
         with self.store.connect() as db:
             row = db.execute(
-                "SELECT document FROM artifact_items WHERE id=?", (artifact_id,)
+                "SELECT document FROM artifact_items WHERE id=? AND id NOT IN "
+                "(SELECT item FROM library_trash WHERE kind='artifact')",
+                (artifact_id,),
             ).fetchone()
             if row:
                 artifact = ArtifactManifest.model_validate_json(cast(str, row[0]))

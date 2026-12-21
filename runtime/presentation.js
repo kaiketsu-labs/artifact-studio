@@ -224,21 +224,56 @@
   function interactiveClient(context,token){
     'use strict';
     const send=(type,values={})=>parent.postMessage({type,token,...values},'*');
-    let pendingState=context.state;
+    let pendingState=context.state,step=0,steps=0;
+    let commands=Promise.resolve();
+    function remember(value){
+      pendingState=value;
+      if(Number.isInteger(value?.step))step=Math.max(0,Math.min(steps,value.step));
+    }
+    function withStep(value){
+      return {...(pendingState&&typeof pendingState==='object'?pendingState:{}),step:value};
+    }
+    async function setState(value,options={}){
+      remember(value);
+      if(typeof window.artifactStudioSetState==='function')await window.artifactStudioSetState(value,options);
+    }
+    async function advance(direction){
+      if(typeof window.artifactStudioAdvance==='function')return await window.artifactStudioAdvance(direction)===true;
+      const next=step+direction;
+      if(next<0||next>steps||typeof window.artifactStudioSetState!=='function')return false;
+      await setState(withStep(next),{animate:true});
+      send('interactive-state',{state:withStep(step)});
+      return true;
+    }
     window.artifactStudio={
-      emitState(value){try{const text=JSON.stringify(value);if(text.length<=65536)send('interactive-state',{state:JSON.parse(text)});}catch{}},
+      emitState(value){
+        try{
+          const text=JSON.stringify(value);
+          if(text.length>65536)return;
+          remember(JSON.parse(text));
+          send('interactive-state',{state:pendingState});
+        }catch{}
+      },
       context:Object.freeze({...context,state:undefined})
     };
     window.addEventListener('message',event=>{
       if(event.source!==parent||event.data?.token!==token)return;
+      if(event.data.type==='interactive-step'){
+        const {id,direction}=event.data;
+        if(![-1,1].includes(direction))return;
+        commands=commands.then(async()=>{
+          try{send('interactive-step-result',{id,consumed:await advance(direction)});}
+          catch{send('interactive-step-result',{id,error:true});}
+        });
+        return;
+      }
       if(event.data.type==='interactive-host-key'){
         const key=new KeyboardEvent('keydown',{...event.data.key,bubbles:true,cancelable:true});
         document.body.dispatchEvent(key);
         return;
       }
       if(event.data.type!=='interactive-apply-state')return;
-      pendingState=event.data.state;
-      if(typeof window.artifactStudioSetState==='function')void window.artifactStudioSetState(pendingState);
+      void setState(event.data.state);
     });
     window.addEventListener('keydown',event=>{
       const editing=!!event.target.closest?.('textarea,input,select,[contenteditable]'),control=!!event.target.closest?.('button,a,[role="button"]');
@@ -254,9 +289,28 @@
         await document.fonts.ready;
         await Promise.all([...document.images].map(image=>image.decode().catch(()=>{})));
         if(window.artifactStudioReady)await window.artifactStudioReady;
-        if(pendingState!==undefined&&typeof window.artifactStudioSetState==='function')await window.artifactStudioSetState(pendingState);
-        if(typeof window.artifactStudioCapture==='function'&&(context.mode==='capture'||context.mode==='print'))await window.artifactStudioCapture(context);
-        send('interactive-ready');
+        const count=Number(document.querySelector('[data-steps]')?.getAttribute('data-steps'));
+        steps=Number.isInteger(count)?Math.max(0,Math.min(50,count)):0;
+        const capture=context.mode==='capture'||context.mode==='print';
+        const requested=Number.isInteger(context.stage);
+        const seekable=steps>0&&typeof window.artifactStudioSetState==='function';
+        if(requested&&context.stage>0&&(!seekable||context.stage>steps))throw new Error('Unavailable slide step');
+        if(seekable&&requested){
+          // A legacy capture hook may infer a different step from elapsed time.
+          await setState(withStep(context.stage),context);
+          if(capture){
+            for(const animation of document.getAnimations()){
+              animation.pause();
+              animation.currentTime=context.elapsed_ms;
+            }
+          }
+        }else{
+          if(context.enterFinal&&seekable)pendingState=withStep(steps);
+          if(pendingState!==undefined)await setState(pendingState);
+          if(capture&&typeof window.artifactStudioCapture==='function')await window.artifactStudioCapture(context);
+          else if(capture&&context.final&&seekable)await setState(withStep(steps),context);
+        }
+        send('interactive-ready',{steps,step,seekable:typeof window.artifactStudioSetState==='function'});
       }catch{send('interactive-error');}
     },{once:true});
   }
@@ -264,26 +318,26 @@
   function interactiveHost(config,clientSource){
     'use strict';
     const frame=document.createElement('iframe');frame.sandbox='allow-scripts';frame.title='Interactive slide';frame.style='display:block;border:0;width:100vw;height:100vh';document.body.append(frame);
-    const allowed=['interactive-ready','interactive-error','interactive-key','interactive-click','interactive-state'];
+    const allowed=['interactive-ready','interactive-error','interactive-key','interactive-click','interactive-state','interactive-step-result'];
     window.addEventListener('message',event=>{
       if(event.source===frame.contentWindow&&event.origin==='null'&&event.data?.token===config.token&&allowed.includes(event.data.type)){parent.postMessage(event.data,'*');return;}
       if(event.source===parent&&event.data?.token===config.token&&
-        ['interactive-apply-state','interactive-host-key'].includes(event.data.type))frame.contentWindow.postMessage(event.data,'*');
+        ['interactive-apply-state','interactive-host-key','interactive-step'].includes(event.data.type))frame.contentWindow.postMessage(event.data,'*');
     });
-    const context={mode:config.mode,elapsed_ms:config.elapsed_ms,final:config.final,reduced_motion:config.reduced_motion,state:config.state};
+    const context={mode:config.mode,elapsed_ms:config.elapsed_ms,final:config.final,reduced_motion:config.reduced_motion,state:config.state,stage:config.stage,enterFinal:config.enterFinal};
     const boot='('+clientSource+')('+JSON.stringify(context)+','+JSON.stringify(config.token)+')';
     const policy=document.querySelector('meta[http-equiv="Content-Security-Policy"]').content;
     frame.srcdoc='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy.replaceAll('"','&quot;')+'"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}</style><script>'+boot.replace(/<\/script/gi,'<\\/script')+'<'+ '/script></head><body>'+config.content+'</body></html>';
   }
   /** Construct nested opaque sandboxes; no authored code executes in the workspace document. */
-  function interactiveDocument(content,{mode='presentation',elapsed_ms=0,final=false,reduced_motion=false,token='',state}={}){
+  function interactiveDocument(content,{mode='presentation',elapsed_ms=0,final=false,reduced_motion=false,token='',state,stage=null,enterFinal=false}={}){
     const policy="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src about:; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
-    const config=JSON.stringify({content,mode,elapsed_ms,final,reduced_motion,token,state}).replace(/</g,'\\u003c');
+    const config=JSON.stringify({content,mode,elapsed_ms,final,reduced_motion,token,state,stage,enterFinal}).replace(/</g,'\\u003c');
     const host='('+interactiveHost.toString()+')('+config+','+JSON.stringify(interactiveClient.toString()).replace(/</g,'\\u003c')+')';
     return '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}</style></head><body><script>'+host+'<'+ '/script></body></html>';
   }
   /** Accept capabilities only from the exact opaque sandbox created for this slide. */
-  function interactiveMessage(event,frame,token){return event.source===frame.contentWindow&&event.origin==='null'&&event.data?.token===token&&['interactive-ready','interactive-error','interactive-key','interactive-click','interactive-state'].includes(event.data?.type);}
+  function interactiveMessage(event,frame,token){return event.source===frame.contentWindow&&event.origin==='null'&&event.data?.token===token&&['interactive-ready','interactive-error','interactive-key','interactive-click','interactive-state','interactive-step-result'].includes(event.data?.type);}
   /** Mount custom content without exposing the workspace, private notes or host JavaScript. */
   function mountInteractive(element,content,{onKey=()=>{},onClick=()=>{},onState=()=>{},...options}={}){
     const doc=element.ownerDocument,view=doc.defaultView;
@@ -292,22 +346,50 @@
     frame.setAttribute('sandbox','allow-scripts');frame.setAttribute('allow',"camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'");frame.title='Interactive slide';frame.style='position:absolute;inset:0;width:100%;height:100%;border:0;background:white';
     const fallback=[...element.children].filter(child=>child.classList.contains('slide')).map(child=>({child,inert:child.inert,aria:child.getAttribute('aria-hidden'),visibility:child.style.visibility}));
     for(const {child} of fallback){child.inert=true;child.setAttribute('aria-hidden','true');child.style.visibility='hidden';}
-    let settle,settled=false;
+    let settle,settled=false,commandId=0;const commands=new Map();
     const ready=new Promise((resolve,reject)=>{settle={resolve,reject};});
     const timeout=view.setTimeout(()=>{if(!settled){settled=true;settle.reject(new Error('Interactive slide did not become ready.'));}},15000);
     function receive(event){
       if(!interactiveMessage(event,frame,token))return;
       const data=event.data;
+      if(data.type==='interactive-step-result'){
+        const command=commands.get(data.id);if(!command)return;commands.delete(data.id);view.clearTimeout(command.timer);
+        if(data.error)command.reject(new Error('Interactive slide step failed.'));else command.resolve(data);
+        return;
+      }
       if(data.type==='interactive-key'&&typeof data.key==='string'&&data.key.length<40){onKey(data);return;}
       if(data.type==='interactive-click'){onClick();return;}
       if(data.type==='interactive-state'){try{if(JSON.stringify(data.state).length<=65536)onState(data.state);}catch{}return;}
       if(settled)return;
       settled=true;view.clearTimeout(timeout);
-      if(data.type==='interactive-ready')settle.resolve();else settle.reject(new Error('Interactive slide initialization failed.'));
+      if(data.type==='interactive-ready')settle.resolve({steps:data.steps,step:data.step,seekable:data.seekable});else settle.reject(new Error('Interactive slide initialization failed.'));
     }
     view.addEventListener('message',receive);frame.srcdoc=interactiveDocument(content,{...options,token});element.append(frame);
     const post=(type,data)=>frame.contentWindow?.postMessage({type,token,...data},'*');
-    return {frame,ready,forwardKey:key=>post('interactive-host-key',{key}),updateState:state=>post('interactive-apply-state',{state}),dispose:()=>{view.clearTimeout(timeout);view.removeEventListener('message',receive);frame.remove();for(const {child,inert,aria,visibility} of fallback){child.inert=inert;if(aria===null)child.removeAttribute('aria-hidden');else child.setAttribute('aria-hidden',aria);child.style.visibility=visibility;}if(!settled){settled=true;settle.reject(new Error('Interactive preview was closed.'));}}};
+    const command=data=>new Promise((resolve,reject)=>{
+      const id=++commandId,timer=view.setTimeout(()=>{commands.delete(id);reject(new Error('Interactive slide step timed out.'));},15000);
+      commands.set(id,{resolve,reject,timer});post('interactive-step',{...data,id});
+    });
+    return {
+      frame,ready,
+      forwardKey:key=>post('interactive-host-key',{key}),
+      advance:direction=>command({direction}),
+      updateState:state=>post('interactive-apply-state',{state}),
+      dispose(){
+        view.clearTimeout(timeout);view.removeEventListener('message',receive);frame.remove();
+        for(const item of commands.values()){
+          view.clearTimeout(item.timer);
+          item.reject(new Error('Interactive preview was closed.'));
+        }
+        commands.clear();
+        for(const {child,inert,aria,visibility} of fallback){
+          child.inert=inert;
+          if(aria===null)child.removeAttribute('aria-hidden');else child.setAttribute('aria-hidden',aria);
+          child.style.visibility=visibility;
+        }
+        if(!settled){settled=true;settle.reject(new Error('Interactive preview was closed.'));}
+      }
+    };
   }
   /** Load Studio-only rendering code alongside the exact immutable preview. */
   async function loadAlternative(reference,deck,workspacePrefix,workspaceDeck){
@@ -384,6 +466,7 @@
   let presenterVoice=null,presenterVoiceLoading=null,notesGeneration=0;
   const noteVoiceHandles=new Map();
   const slideSources=new WeakMap(),interactiveInstances=new Map(),interactiveStates=new Map();
+  let enteringInteractiveFromNext=false,navigationQueue=Promise.resolve();
   const slideAnimations=new Map(),motionPreference=window.matchMedia?.('(prefers-reduced-motion: reduce)');
   let motionOverride=query.get('motion')==='1';
   const reducedMotion=()=>!!motionPreference?.matches&&!motionOverride;
@@ -544,7 +627,15 @@
         }
         element.firstElementChild.append(frame);
       }
-      if(interactive&&build){const mounted=mountInteractive(element.firstElementChild,interactive,{state:interactiveStates.get(item.id),onKey:interactiveKey,onClick:()=>{if(active&&!laser)navigate('next');},onState:state=>interactiveState(item.id,state,element)});mounted.ready.then(()=>{if(interactiveStates.has(item.id))mounted.updateState(interactiveStates.get(item.id));}).catch(()=>{});interactiveInstances.set(element,mounted);}
+      if(interactive&&build){
+        const enterFinal=enteringInteractiveFromNext,mounted=mountInteractive(element.firstElementChild,interactive,{state:interactiveStates.get(item.id),enterFinal,onKey:interactiveKey,onClick:()=>{if(active&&!laser)navigate('next');},onState:state=>interactiveState(item.id,state,element)});
+        mounted.ready.then(info=>{
+          if(interactiveInstances.get(element)!==mounted)return;
+          if(enterFinal&&info.steps>0&&info.seekable)interactiveState(item.id,{...(interactiveStates.get(item.id)||{}),step:info.step},element);
+          else if(interactiveStates.has(item.id))mounted.updateState(interactiveStates.get(item.id));
+        }).catch(()=>{});
+        interactiveInstances.set(element,mounted);
+      }
     }
     if(frozen){slideAnimations.get(element)?.update(revealed,{build});return;}
     const slide=element.querySelector('.slide');if(!slide)return;
@@ -588,7 +679,8 @@
     const count=emptyShow?`0 / ${shownIndices(deck.slides).length}`:`${current+1} / ${deck.slides.length}`;for(const id of ['counter','presenter-counter','single-counter'])$(id).textContent=count;
     if(!isAudience){const announcement=emptyShow?'No slides to present.':`Slide ${current+1} of ${deck.slides.length}: ${deck.slides[current].title}`;if($('slide-announcement').textContent!==announcement)$('slide-announcement').textContent=announcement;}
     const before=nextBuildState(current,revealed,-1,counts,hidden),after=nextBuildState(current,revealed,1,counts,hidden);
-    const atStart=emptyShow||before.current===current&&before.revealed===revealed,atEnd=emptyShow||after.current===current&&after.revealed===revealed;
+    const hasInteractive=active&&!emptyShow&&!!deck.slides[current]?.interactive_html;
+    const atStart=emptyShow||!hasInteractive&&before.current===current&&before.revealed===revealed,atEnd=emptyShow||!hasInteractive&&after.current===current&&after.revealed===revealed;
     for(const id of ['previous','presenter-previous','single-previous'])$(id).disabled=atStart;
     for(const id of ['next','presenter-next-button','single-next'])$(id).disabled=atEnd;
     document.body.classList.toggle('single-screen',mode==='single'&&!isAudience);document.body.classList.toggle('presenter-mode',mode==='presenter');
@@ -612,10 +704,30 @@
   function navigate(action,index){
     if(isAudience){channel?.postMessage({kind:'navigate',action,index});return;}
     if(presenterVoice?.isActive()){void presenterVoice.stop().then(()=>navigate(action,index));return;}
+    const slot=$(mode==='presenter'?'presenter-current':'stage'),mounted=interactiveInstances.get(slot),origin=current;
+    if(active&&!blackout&&mounted&&['next','previous'].includes(action)){
+      navigationQueue=navigationQueue.then(async()=>{
+        if(!active||current!==origin||interactiveInstances.get(slot)!==mounted)return;
+        try{
+          await mounted.ready;
+          if(!active||current!==origin||interactiveInstances.get(slot)!==mounted)return;
+          const result=await mounted.advance(action==='next'?1:-1);
+          if(!result.consumed&&active&&current===origin&&interactiveInstances.get(slot)===mounted)navigateSlide(action,index);
+        }catch{
+          if(active&&current===origin&&interactiveInstances.get(slot)===mounted)navigateSlide(action,index);
+        }
+      });
+      return;
+    }
+    navigateSlide(action,index);
+  }
+  function navigateSlide(action,index){
     const previousId=deck.slides[current].id;if(noteDrafts.has(previousId))void saveNotes(previousId);
+    const from=current;
     if(action==='next'||action==='previous'){if(!emptyShow)({current,revealed}=nextBuildState(current,revealed,action==='next'?1:-1,deck.slides.map(buildsFor),active?deck.slides.map(slide=>slide.hidden):[]));}
     else{const route=active?shownIndices(deck.slides):deck.slides.map((_,index)=>index);emptyShow=action!=='goto'&&!route.length;if(!emptyShow){current=action==='first'?route[0]:action==='last'?route.at(-1):Math.max(0,Math.min(deck.slides.length-1,Number(index)||0));revealed=0;}}
-    render();broadcast();$('presenter-filmstrip').querySelector('[aria-current="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+    enteringInteractiveFromNext=action==='previous'&&current<from;
+    render();enteringInteractiveFromNext=false;broadcast();$('presenter-filmstrip').querySelector('[aria-current="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
   window.addEventListener('hashchange',()=>{
     const requested=slideFromHash();

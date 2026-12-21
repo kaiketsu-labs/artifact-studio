@@ -125,6 +125,7 @@ async def test_correlation_is_unique_and_safe_for_concurrent_preview_failures(
     for identifier in identifiers:
         assert identifier.decode() in caplog.text
     assert caplog.text.count("outcome=authorization_failure") == 5
+    assert caplog.text.count(" route=preview") == 5
     assert "fictional/resource" not in caplog.text
 
 
@@ -149,3 +150,22 @@ async def test_disconnect_is_logged_without_request_contents(
     await boundary(app)(scope, disconnected, send)
     assert "outcome=client_disconnect" in caplog.text
     assert "fictional/resource" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("path", "route"),
+    [
+        ("/mcp", "mcp"),
+        ("/api/review/hooks", "hook"),
+        ("/api/agent/decks/secret-id", "agent"),
+        ("/workspaces/secret-id/", "shared"),
+        ("/api/hub", "api"),
+        ("/web/app.js", "static"),
+        ("/private-path", "browser"),
+    ],
+)
+def test_denial_route_categories_are_fixed(path: str, route: str) -> None:
+    """Only allowlisted categories can enter the diagnostics stream."""
+    from artifact_studio.request_diagnostics import route_group
+
+    assert route_group(path) == route

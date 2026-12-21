@@ -29,7 +29,7 @@ from tests.integration.multiplayer_fixture import (
     MultiplayerApp,
     running_multiplayer_app,
 )
-from tests.test_multiplayer_server import accept, agent, grant, human
+from tests.test_multiplayer_server import accept, agent, grant, human, preview_headers
 from tests.test_multiplayer_simulation import Peer
 
 
@@ -395,7 +395,8 @@ def test_both_preview_types_stay_on_the_isolated_host(tmp_path: Path) -> None:
                 urlsplit(match[0]).path
                 + f"/api/artifacts/{app.artifact_id}/revisions/1/files/source.md"
             )
-            assert owner.get(source, headers={"host": "preview.example.test"}).is_success
+            assert owner.get(source, headers={"host": "preview.example.test"}).status_code == 404
+            assert owner.get(source, headers=preview_headers(owner, document.text)).is_success
             assert owner.get(source, headers={"origin": WORKSPACE}).status_code == 404
 
 
@@ -493,7 +494,7 @@ def test_artifact_history_is_private_until_the_owner_restores_it(tmp_path: Path)
         assert match
         asset = urlsplit(match[0]).path + f"/api/artifacts/{artifact}/revisions/1/files/retired.css"
         response = owner.get(
-            asset, headers={"host": "preview.example.test", "sec-fetch-dest": "style"}
+            asset, headers={**preview_headers(owner, document), "sec-fetch-dest": "style"}
         )
         assert response.is_success and "rgb(93, 24, 117)" in response.text
         assert editor.get(api + "/files/retired.css").status_code == 404
@@ -707,7 +708,7 @@ def test_organizing_hosted_projects_keeps_inherited_access_explicit(
         ticket = re.search(r"https://preview\.example\.test/_preview/[^/\"\s]+", document.text)
         assert ticket
         preview = urlsplit(ticket[0]).path + f"/api/artifacts/{artifact}/revisions/1/files/notes.md"
-        preview_host = {"host": "preview.example.test"}
+        preview_host = preview_headers(guest, document.text)
         assert guest.get(preview, headers=preview_host).is_success
         tree_path = api + "hub/project-tree"
         tree_hash = owner.get(api + "hub").json()["project_tree"]["content_hash"]

@@ -29,6 +29,7 @@ from .invitation_landing import CONTINUE_PATH, LANDING_PATH, handoff_response
 from .multiplayer_access import AccessDenied, Actor, Sharing, workspace_editor_path
 from .multiplayer_access import Scope as GrantScope
 from .powerpoint.agent_export import AGENT_POWERPOINT_EXPORT, AGENT_POWERPOINT_IMPORT
+from .preview_session import preview_request
 from .request_diagnostics import RequestDiagnostics
 
 _CHAT = re.compile(r"/api/workspaces/([^/]+)/artifacts/([^/]+)/chat")
@@ -202,7 +203,7 @@ class MultiplayerAuth:
             await handoff_response("landing", head=method == "HEAD")(scope, receive, send)
             return
         if host == self.preview:
-            if method not in {"GET", "HEAD"} or not path.startswith("/_preview/"):
+            if not preview_request(scope, headers):
                 await reject(404, "Not found")
                 return
         else:

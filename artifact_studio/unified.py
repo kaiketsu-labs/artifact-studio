@@ -44,9 +44,9 @@ class UnifiedStudio:
         hosts = Headers(scope=scope).getlist("host")
         host = hosts[0].lower() if len(hosts) == 1 else ""
         if host == self.preview_host:
-            # Signed editor tickets contain a dot. Scoped tickets are opaque hex.
+            # Only the public routing label is present in the URL.
             ticket = path.split("/", 3)[2] if path.startswith("/_preview/") else ""
-            target = self.editor if "." in ticket else self.collaboration
+            target = self.editor if ticket.startswith("s.") else self.collaboration
             await target(scope, receive, send)
             return
         if host == self.workspace_host and path.startswith("/workspaces/"):

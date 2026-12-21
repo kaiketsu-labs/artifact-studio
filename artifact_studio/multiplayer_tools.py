@@ -890,15 +890,31 @@ class MultiplayerTools:
         deck_id: str,
         slide_id: Annotated[str, Field(min_length=1, max_length=100)],
         active: bool,
-    ) -> dict[str, int]:
+        session_id: str = "",
+    ) -> dict[str, object]:
         """Show anonymous editing activity to deck readers. Refresh during work; clear when done.
 
         Use only when you may share that work on this slide is in progress. Reading slides and
         handling private feedback never publish this signal automatically.
         """
         actor = self.actor(ctx)
-        self.presence.set_editing(actor, self.scope(actor, deck_id), slide_id, active)
-        return {"expires_in": AGENT_ACTIVITY_TTL if active else 0}
+        scope = self.scope(actor, deck_id)
+        with self.sharing.locked():
+            self.presence.set_editing(actor, scope, slide_id, active)
+            result: dict[str, object] = {"expires_in": AGENT_ACTIVITY_TTL if active else 0}
+            if not active:
+                self.chat.finish_slide_work(
+                    actor, scope, slide_id, saved=False, session_id=session_id
+                )
+            else:
+                with self.sharing.connect() as db:
+                    if self.presence.other_editor(actor, scope, slide_id) or self.chat.other_claim(
+                        db, actor, scope, slide_id, session_id
+                    ):
+                        result["warning"] = (
+                            "Another agent is working on this slide. Re-read before saving."
+                        )
+            return result
 
     def revise_slide(
         self,
@@ -908,17 +924,29 @@ class MultiplayerTools:
         expected_hash: str,
         request_id: str,
         patch_json: str,
+        session_id: str = "",
     ) -> dict[str, object]:
-        """Edit one slide with the hash you read; conflicts must be re-read and reconciled."""
+        """Edit one slide using its expected hash. Pass your claim session_id to mark work saved."""
         actor = self.actor(ctx)
         with self.deck_store(actor, deck_id, "edit") as store:
-            return ScopedTools(store, "", True, design_example=deck_id).revise_slide(
+            before = store.locate(store.read(deck_id), slide_id)
+            result = ScopedTools(store, "", True, design_example=deck_id).revise_slide(
                 deck_id,
                 slide_id,
                 expected_hash,
                 self.sharing.request_id(actor, request_id),
                 patch_json,
             )
+            if (
+                result["revision"] == before.revision + 1
+                and not (store.folder(deck_id) / "design.json").is_file()
+            ):
+                scope = self.scope(actor, deck_id)
+                self.presence.set_editing(actor, scope, slide_id, False)
+                self.chat.finish_slide_work(
+                    actor, scope, slide_id, saved=True, session_id=session_id
+                )
+            return result
 
     def add_slide(
         self,

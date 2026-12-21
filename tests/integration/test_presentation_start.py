@@ -85,6 +85,69 @@ def test_enter_after_present_advances_builds_and_skips_hidden(
     expect(page.get_by_role("link", name="Present", exact=True)).to_be_visible()
 
 
+@pytest.mark.parametrize("host", ["standalone", "editor"])
+def test_interactive_steps_advance_and_return_to_final_step(
+    page: Page, live_app: RunningApp, host: str
+) -> None:
+    """Keep author steps in order across focus, pointer, controls and slide boundaries."""
+    deck = live_app.store.read(DECK_ID)
+    deck.slides[0].interactive_html = (
+        '<main data-steps="3"><h1 id="step">Step 0</h1></main>'
+        '<script>window.artifactStudioSetState=s=>{document.querySelector("#step").textContent='
+        '"Step "+s.step};</script>'
+    )
+    live_app.store.write(DECK_ID, deck)
+    if host == "editor":
+        open_editor(page, live_app)
+        page.get_by_role("link", name="Present", exact=True).click()
+        viewer = page.frame_locator('iframe[title="Presentation"]')
+    else:
+        page.goto(f"{live_app.url}/decks/{DECK_ID}/index.html?present=1#cover")
+        viewer = page
+    slide = viewer.frame_locator("#stage iframe").frame_locator("iframe")
+    expect(slide.locator("#step")).to_have_text("Step 0")
+    page.keyboard.press("Enter")
+    expect(slide.locator("#step")).to_have_text("Step 1")
+    page.keyboard.press("PageDown")
+    expect(slide.locator("#step")).to_have_text("Step 2")
+    slide.locator("#step").click()
+    expect(slide.locator("#step")).to_have_text("Step 3")
+    page.keyboard.press("PageDown")
+    expect(viewer.locator("#single-counter")).to_have_text("2 / 2")
+    page.keyboard.press("ArrowLeft")
+    expect(slide.locator("#step")).to_have_text("Step 3")
+    page.keyboard.press("ArrowLeft")
+    expect(slide.locator("#step")).to_have_text("Step 2")
+
+
+def test_author_controlled_steps_and_unhandled_keys(page: Page, live_app: RunningApp) -> None:
+    """Keep author keyboard handlers, but route other navigation to the same step state."""
+    deck = live_app.store.read(DECK_ID)
+    deck.slides[0].interactive_html = (
+        '<main data-steps="3"><h1 id="step">Step 0</h1></main>'
+        "<script>let n=0;"
+        'function set(s,emit){n=s;document.querySelector("#step").textContent="Step "+n;'
+        "if(emit)window.artifactStudio.emitState({step:n});}"
+        "window.artifactStudioSetState=s=>set(s.step,false);"
+        'document.addEventListener("keydown",event=>{if(event.key==="ArrowRight"&&n<3){'
+        "event.preventDefault();set(n+1,true);}});</script>"
+    )
+    live_app.store.write(DECK_ID, deck)
+    page.goto(f"{live_app.url}/decks/{DECK_ID}/index.html?present=1#cover")
+    slide = page.frame_locator("#stage iframe").frame_locator("iframe")
+    expect(slide.locator("#step")).to_have_text("Step 0")
+    page.keyboard.press("ArrowRight")
+    expect(slide.locator("#step")).to_have_text("Step 1")
+    page.keyboard.press("x")
+    expect(slide.locator("#step")).to_have_text("Step 2")
+    page.keyboard.press("PageDown")
+    expect(slide.locator("#step")).to_have_text("Step 3")
+    page.keyboard.press("Enter")
+    expect(page.locator("#single-counter")).to_have_text("2 / 2")
+    page.keyboard.press("PageUp")
+    expect(slide.locator("#step")).to_have_text("Step 3")
+
+
 def test_loading_can_be_cancelled_and_restarted(page: Page, live_app: RunningApp) -> None:
     """A stalled document shows a usable exit and a subsequent launch still works."""
     held: list[Route] = []
