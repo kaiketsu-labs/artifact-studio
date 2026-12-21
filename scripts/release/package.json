@@ -2,8 +2,8 @@
   "name": "artifact-studio-release-tests",
   "private": true,
   "scripts": { "test": "node --test *.cjs" },
-  "dependencies": { "release-please": "17.11.2" },
+  "dependencies": { "release-please": "17.13.1" },
   "overrides": {
-    "@google-automations/git-file-utils": { "minimatch": "^11.0.5" }
+    "@google-automations/git-file-utils": { "minimatch": "^11.0.12" }
   }
 }
