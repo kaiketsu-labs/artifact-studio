@@ -116,3 +116,7 @@ preview itself uses the actual iframe endpoint. No user collection is opened.
 - [Move to Trash on a narrow screen](library-trash-menu.png) shows the action on a fictional artifact. The library menu tests cover cancel, restore and permanent deletion.
 - [Agent working on a slide](review-agent-working.png) shows a claimed comment in the filmstrip and discussion. The agent activity journey verifies that the status clears on save.
 - [Review a build step](review-build-step.png) shows the selected click and its linked feedback. The step review journeys exercise keyboard navigation, reopening and presenter synchronization.
+
+## Private presenter layouts and agent status
+
+The display tests use a fictional two-slide presentation with a separate audience window. [Large notes](presenter-large-notes.png) dedicates the right side to speaker notes. [Side by side](presenter-side-by-side.png) shows both slides above the notes. The [private listener notice](agent-stopped-listening.png) shows the editor after the fictional review lease expired, with a draft still in the composer.

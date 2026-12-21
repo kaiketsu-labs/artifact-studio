@@ -236,6 +236,11 @@ def artifact_routes(get_store: Callable[[], Store]) -> APIRouter:
                 return confirmation
         return service.set_artifact_project(artifact_id, body.project_id)
 
+    @router.get("/api/artifacts/{artifact_id}/workflow")
+    def artifact_workflow(artifact_id: str) -> FeedbackWorkflow:
+        """Poll the current review lease without re-reading the artifact bundle."""
+        return artifacts().workflow(artifact_id)
+
     @router.post("/api/artifacts/{artifact_id}/review/disconnect")
     def end_review(artifact_id: str) -> FeedbackWorkflow:
         """End this artifact's host-hook review without releasing or discarding comments."""

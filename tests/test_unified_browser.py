@@ -2404,3 +2404,44 @@ def test_delayed_private_refresh_cannot_replace_shared_copy(tmp_path: Path) -> N
                 and "Fictional stale private refresh" not in copied
             )
         browser.close()
+
+
+def test_listener_stops_only_in_private_agent_tab(tmp_path: Path) -> None:
+    """Losing a personal listener adds one private system notice even while Shared is selected."""
+    with (
+        running_multiplayer_app(tmp_path / "app", tmp_path / "server.log", unified=True) as app,
+        human(app, "owner") as owner,
+        sync_playwright() as playwright,
+    ):
+        peer = Peer(app, agent(owner, app.deck_id))
+        hook = {"harness": "codex", "session_id": "fixture-listener", "deck_id": app.deck_id}
+        browser = playwright.chromium.launch()
+        try:
+            with routed_multiplayer_context(browser, app) as context:
+                page = context.new_page()
+                page.goto(f"{WORKSPACE}/?deck={app.deck_id}#cover")
+                status = page.locator("#chat-agent-status .listener-label")
+                notice = page.locator("#feedback-list .listener-notice")
+                expect(status).to_have_text("Not listening")
+                expect(notice).to_have_count(0)
+                url = "/api/review/hooks"
+                assert peer.client.post(
+                    url, json={**hook, "event": "PostToolUse", "start_review": True}
+                ).json()["listening"]
+                expect(status).to_have_text("Listening", timeout=12_000)
+                _ = peer.client.post(url, json={**hook, "event": "SessionEnd"}).raise_for_status()
+                expect(status).to_have_text("Not listening", timeout=12_000)
+                expect(notice).to_have_count(0)
+                page.get_by_role("tab", name="Agent", exact=True).click()
+                expect(notice).to_have_count(1)
+                expect(notice).to_contain_text("Agent stopped listening")
+                page.get_by_role("tab", name="Shared", exact=True).click()
+                expect(notice).to_have_count(0)
+                page.get_by_role("tab", name="Agent", exact=True).click()
+                expect(notice).to_have_count(1)
+                assert (
+                    owner.get(f"/api/workspaces/default/artifacts/{app.deck_id}/chat").json() == []
+                )
+        finally:
+            peer.client.close()
+            browser.close()

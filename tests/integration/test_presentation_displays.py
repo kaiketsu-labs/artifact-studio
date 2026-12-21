@@ -261,3 +261,70 @@ def test_presenter_motion_override_is_scoped_and_synchronizes_audience(
     expect(page.locator("#motion-setting")).to_be_hidden()
     page.emulate_media(reduced_motion="reduce")
     expect(reduced).to_be_visible()
+
+
+@pytest.mark.parametrize("width", [1440, 1024, 390])
+def test_private_layout_switch_preserves_show(
+    page: Page, live_app: RunningApp, artifacts: Path, width: int
+) -> None:
+    """Changing the private layout keeps the audience, draft, timer and slide in place."""
+    if width == 1024:
+        deck = live_app.store.read(DECK_ID)
+        for slide in deck.slides:
+            slide.html = slide.html.replace(
+                "<article ", '<article data-pptx-width="1200" data-pptx-height="900" ', 1
+            )
+        live_app.store.write(DECK_ID, deck)
+    page.set_viewport_size({"width": width, "height": 768 if width == 1024 else 900})
+    page.add_init_script("delete window.getScreenDetails")
+    open_editor(page, live_app)
+    page.get_by_role("link", name="Present", exact=True).click()
+    viewer = page.frame_locator('iframe[title="Presentation"]')
+    with page.expect_popup() as popup:
+        viewer.get_by_role("button", name="Presenter view", exact=True).click()
+    audience = popup.value
+    layout = viewer.get_by_role("combobox", name="Presenter layout")
+    expect(layout).to_have_value("classic")
+    notes = viewer.get_by_role("textbox", name="Speaker notes")
+    expect(notes).to_have_value(PRIVATE_NOTE)
+    viewer.get_by_role("button", name="Pause timer").click()
+    notes.fill("Private rehearsal note")
+    page.bring_to_front()
+    layout.focus()
+    layout.press("ArrowDown")
+    expect(layout).to_have_value("notes")
+    expect(viewer.locator("#presenter-current h1")).to_have_text("Review together")
+    expect(viewer.locator("#presenter-next")).to_be_hidden()
+    expect(notes).to_have_value("Private rehearsal note")
+    expect(viewer.get_by_role("button", name="Resume timer")).to_be_visible()
+    expect(audience.locator("#stage h1")).to_have_text("Review together")
+    expect(audience.get_by_role("combobox", name="Presenter layout")).to_have_count(0)
+    assert "Private rehearsal note" not in audience.locator("body").inner_text()
+    current = viewer.locator("#presenter-current").bounding_box()
+    large = notes.bounding_box()
+    assert large and current and large["height"] > 140
+    if width > 700:
+        assert large["x"] >= current["x"] + current["width"] - 1
+    _ = page.screenshot(path=str(artifacts / f"notes-{width}.png"))
+    layout.select_option(label="Side by side")
+    expect(viewer.locator("#presenter-next h1")).to_have_text("Present with confidence")
+    if width > 700:
+        first = viewer.locator("#presenter-current").bounding_box()
+        second = viewer.locator("#presenter-next").bounding_box()
+        area = notes.bounding_box()
+        assert first and second and area
+        assert first["x"] + first["width"] <= second["x"]
+        assert abs(first["y"] - second["y"]) <= 2
+        if width == 1024:
+            assert abs(first["width"] / first["height"] - 4 / 3) < 0.02
+        assert area["y"] >= max(first["y"] + first["height"], second["y"] + second["height"]) - 1
+    _ = page.screenshot(path=str(artifacts / f"split-{width}.png"))
+    layout.select_option(label="Classic")
+    expect(notes).to_have_value("Private rehearsal note")
+    expect(viewer.locator("#presenter-note-status")).to_have_text("Saved")
+    assert layout.evaluate(
+        "e=>{const doc=e.ownerDocument.documentElement;return doc.scrollWidth<=doc.clientWidth}"
+    )
+    viewer.locator("#presenter-next-button").click()
+    expect(audience.locator("#stage h1")).to_have_text("Present with confidence")
+    audience.close()

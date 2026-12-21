@@ -208,9 +208,13 @@ File and presentation bindings follow [PowerPoint's editing](https://support.mic
 
 On narrow screens, use the chat icon to open the presentation conversation. The history scrolls inside the panel. If a short viewport or a long draft needs more room, scroll the panel to reach attachments and Send.
 
+**Listening** means Studio sees a current listener for this presentation. **Not listening** means new requests will wait. When this tab sees a listener stop, Agent chat shows a dated status message until listening resumes. The message stays private to this tab across page reloads. **Status unknown** means Studio is retrying a connection check. A network interruption alone does not count as a stopped listener. The same indicators appear in an artifact conversation.
+
 For automatic feedback in **Codex or Claude Code**, open **Menu → Agent connection → Automatic feedback → Copy setup prompt** and paste it into that agent. It follows the [project-local hook setup](LIVE-REVIEW.md), including the harness's native trust/reload step. Optional user-level hooks are covered in the same guide. After setup, the agent automatically connects when it selects or works on your presentation; no separate start request is needed. Keep its review session open. The agent connection status shows whether the agent is available. **Menu → Agent connection → End review** stops listening and preserves comments. The pixel Mac menu-bar icon reports server health; green dots beside Connected entries identify active review connections. A closed agent still needs to be resumed. Other MCP clients can use all slide tools; automatic continuation requires a lifecycle adapter for that harness.
 
 Present requests browser fullscreen directly from your click, without opening an intermediate page. Esc or End returns to the editor at the current slide, keeping unsent drafts. If the browser blocks or does not support fullscreen, the slideshow still fills its available viewport.
+
+In the private presenter toolbar, **Layout** starts on **Classic** for each presentation. Choose **Large notes** for a full-height notes pane beside the current slide, or **Side by side** for both slides above your notes. Narrow screens stack the panes. Switch during your talk without resetting the timer, changing the audience slide, or discarding a draft.
 
 On one screen, Present shows the audience slide. Choose **Presenter view** in the slideshow toolbar to open a separate, synchronized audience window. Your original window keeps current/next slides, editable notes, elapsed time, clock and navigation private. Move the audience window to another monitor and click its **Fullscreen** button. **End** closes it and returns to the editor.
 

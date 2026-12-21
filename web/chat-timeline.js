@@ -248,6 +248,67 @@
     return {mount, capture, isComposing};
   }
 
-  const api = {render, group, create};
+  /** Keep lifecycle notices in the reader's Agent chat, outside the feedback feed. */
+  function listenerStatus() {
+    const states = new Map();
+    const clock = new Intl.DateTimeFormat(undefined, {hour:'2-digit', minute:'2-digit'});
+    function draw({status, list, context, listening, privateChat, name='Agent'}) {
+      if (!status || !list) return;
+      const key = 'artifact-studio:listener:' + JSON.stringify(context);
+      let state = states.get(key);
+      if (!state) {
+        try { state = JSON.parse(root.sessionStorage.getItem(key)); } catch {}
+        if (!state || typeof state.listening !== 'boolean') state = {};
+        states.set(key, state);
+      }
+      if (typeof listening === 'boolean' && listening !== state.listening) {
+        if (state.listening === true) {
+          state.stopped = Date.now();
+          state.name = state.agent || 'Agent';
+        }
+        state.listening = listening;
+        state.agent = name;
+        try { root.sessionStorage.setItem(key, JSON.stringify(state)); } catch {}
+      }
+      if (listening) state.agent = name;
+      const unknown = typeof listening !== 'boolean';
+      status.dataset.listener = unknown ? 'unknown' : listening ? 'listening' : 'idle';
+      const text = unknown ? 'Status unknown' : listening ? 'Listening' : 'Not listening';
+      const label = status.querySelector('.listener-label');
+      if (label && label.textContent !== text) label.textContent = text;
+      status.querySelector('.chat-agent-dot')?.classList.toggle('is-connected', listening === true);
+      if (unknown) {
+        status.title = 'Unable to verify agent status. Retrying…';
+        status.setAttribute('aria-label', 'Agent connection status: ' + status.title);
+        const description = status.querySelector('.sr-only');
+        if (description) description.textContent = status.title;
+      }
+      const existing = list.querySelector(':scope > .listener-notice');
+      if (!privateChat || !Number.isSafeInteger(state.stopped) || state.stopped < 0 ||
+          state.stopped > Date.now() || state.listening) {
+        existing?.remove();
+        return;
+      }
+      if (existing?.dataset.stopped === String(state.stopped)) return;
+      const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 50;
+      const notice = list.ownerDocument.createElement('div');
+      notice.className = 'listener-notice';
+      notice.dataset.stopped = String(state.stopped);
+      notice.setAttribute('role','status');
+      const time = list.ownerDocument.createElement('time');
+      const date = new Date(state.stopped);
+      time.dateTime = date.toISOString();
+      time.title = date.toLocaleString();
+      time.textContent = date.toDateString() === new Date().toDateString()
+        ? clock.format(date) : date.toLocaleDateString();
+      notice.append(time, list.ownerDocument.createTextNode((state.name || 'Agent') + ' stopped listening. New messages will wait for an agent.'));
+      existing?.remove();
+      list.append(notice);
+      if (atEnd) list.scrollTop = list.scrollHeight;
+    }
+    return {draw};
+  }
+
+  const api = {render, group, create, listenerStatus};
   if (typeof module !== 'undefined') module.exports = api; else root.StudioChatTimeline = api;
 })(typeof window === 'undefined' ? {} : window);

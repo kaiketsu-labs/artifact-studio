@@ -137,6 +137,17 @@
   if (typeof module !== 'undefined' && module.exports) { module.exports=exports; return; }
 
   const chatThreads=root.StudioChatTimeline.create();
+  const listener=root.StudioChatTimeline.listenerStatus();
+  function showListener(item,unknown=false){
+    if(!item||item.id!==state.active||channelSwitches.has(item.id))return;
+    const status=doc.getElementById('hub-agent-status');
+    if(!status)return;
+    const name=({codex:'Codex','claude-code':'Claude Code'})[item.workflow?.review_harness]||'Agent';
+    listener.draw({status,list:doc.getElementById('hub-thread'),name,
+      context:[studioHome,item.collaboration?.person||'local','artifact',item.id],
+      privateChat:!collaborationChat||channelOf(item.id)==='private',
+      listening:unknown?null:item.delivery?.live_available});
+  }
   const doc=root.document, content=doc.getElementById('hub-content'), dialog=doc.getElementById('hub-dialog');
   const sharedEditor=doc.documentElement.hasAttribute('data-shared-editor');
   const canManageWorkspace=()=>!sharedEditor||doc.documentElement.hasAttribute('data-workspace-owner');
@@ -712,11 +723,11 @@
     const connected=item.delivery?.live_available===true,harness=item.workflow?.review_harness;
     const name=({codex:'Codex','claude-code':'Claude Code'})[harness]||'Agent';
     const title=connected?name+' connected'+(item.workflow?.review_session?' · session '+item.workflow.review_session.slice(0,8):''):'Agent unavailable';
-    return `<span id="hub-agent-status" class="chat-agent-status" role="status" aria-label="Agent connection status: ${escape(title)}" aria-describedby="hub-agent-status-detail" tabindex="0" title="${escape(title)}">${root.SlideIcons.brand(harness)||icon('robot')}<span class="chat-agent-dot ${connected?'is-connected':''}" aria-hidden="true"></span><span id="hub-agent-status-detail" class="sr-only">${escape(title)}</span></span>`;
+    return `<span id="hub-agent-status" class="chat-agent-status" role="status" aria-label="Agent connection status: ${escape(title)}" aria-describedby="hub-agent-status-detail" tabindex="0" title="${escape(title)}"><span class="listener-label" aria-hidden="true"></span>${root.SlideIcons.brand(harness)||icon('robot')}<span class="chat-agent-dot ${connected?'is-connected':''}" aria-hidden="true"></span><span id="hub-agent-status-detail" class="sr-only">${escape(title)}</span></span>`;
   }
   function chatMarkup(item) {
     const value=draft(item);
-    return `<header><div class="hub-chat-heading">${icon('reply')}Conversation${agentStatusMarkup(item)}${button('copy-conversation','','copy','class="copy-conversation" aria-label="Copy conversation" title="Copy conversation"')}${button('end-review','','stop',`id="hub-end-review" class="hub-end-review" aria-label="End review" title="End review" ${item.delivery?.live_available?'':'hidden'}`)}</div><p class="hub-chat-title" title="${escape(item.title)}">${escape(item.title)}${sharedEditor?' · '+escape({view:'Can view',comment:'Can comment',edit:'Can edit'}[item.access_role]||''):' · version '+escape(item.revision||1)}</p></header>${collaborationChat?`<label class="shared-channel"><span class="sr-only">Conversation</span><select id="hub-shared-channel"><option value="shared">Shared</option><option value="private" ${channelOf(item.id)==='private'?'selected':''}>My agent</option></select></label>`:''}${deliveryMarkup(item)}<div class="hub-thread" id="hub-thread">${threadMarkup(item)}</div><details class="hub-chat-context"><summary>Context & sources</summary><p>${escape(typeof item.context==='string'?item.context:typeof selectedProject(item.project_id)?.context==='string'?selectedProject(item.project_id).context:'')}</p>${button('context','Inspect agent context','code')}</details><form id="hub-feedback-form" class="hub-compose"><div id="hub-targets">${targetsMarkup(value,item)}</div><div id="hub-feedback-attachments" class="hub-attachments">${attachmentMarkup(item.id)}</div>${value.content_hash!==item.content_hash && (value.message || value.targets.length || attachments.get(item.id)?.length)?'<p class="hub-draft-warning">This draft refers to an earlier version. Its original targets are retained.</p>':''}<div id="hub-voice-segments" class="voice-segments" aria-label="Dictated feedback drafts"></div><textarea id="hub-feedback-text" aria-label="Feedback for ${escape(item.title)}" placeholder="${collaborationChat?(canComment(item)?channelOf(item.id)==='private'?'Private message to your agent…':value.ask_agent?'Ask agent · shared with others…':'Message collaborators…':'View access'):'Message your agent… Type @ to reference'}" maxlength="10000">${escape(value.message)}</textarea><p id="hub-feedback-error" class="hub-compose-error" role="alert"></p><input type="file" id="hub-feedback-files" multiple hidden><div id="hub-feedback-recording" class="voice-recording-bar" aria-label="Voice recording" hidden><button id="hub-cancel-voice" type="button" aria-label="Cancel recording" title="Cancel recording">${icon('close')}</button><div class="voice-listening-dots" role="status" aria-label="Listening">${Array.from({length:28},()=>'<span aria-hidden="true"></span>').join('')}</div><button id="hub-stop-voice" type="button" aria-label="Stop recording" title="Stop recording"><span aria-hidden="true"></span></button><button id="hub-send-voice" type="button" aria-label="Send dictated feedback" title="Send dictated feedback">${icon('voiceSend')}</button></div><div class="hub-compose-actions">${button('attach','','attach','aria-label="Attach files" title="Attach files"')}${collaborationChat?button('ask-agent','','robot','id="hub-ask-agent" class="chat-agent-toggle" aria-label="Ask your agent" aria-pressed="false" hidden'):''}${button('reference-slides','','favoriteSlides','aria-label="Reference favorite slides" title="Reference favorite slides"')}<button type="submit" id="hub-send" class="hub-primary" aria-label="Send feedback" title="Send · Enter; new line · Shift+Enter">${icon('voiceSend')}</button></div></form>`;
+    return `<header><div class="hub-chat-heading">${icon('reply')}Conversation${agentStatusMarkup(item)}${button('copy-conversation','','copy','class="copy-conversation" aria-label="Copy conversation" title="Copy conversation"')}${button('end-review','','stop',`id="hub-end-review" class="hub-end-review" aria-label="End review" title="End review" ${!nativeChat&&item.delivery?.live_available?'':'hidden'}`)}</div><p class="hub-chat-title" title="${escape(item.title)}">${escape(item.title)}${sharedEditor?' · '+escape({view:'Can view',comment:'Can comment',edit:'Can edit'}[item.access_role]||''):' · version '+escape(item.revision||1)}</p></header>${collaborationChat?`<label class="shared-channel"><span class="sr-only">Conversation</span><select id="hub-shared-channel"><option value="shared">Shared</option><option value="private" ${channelOf(item.id)==='private'?'selected':''}>My agent</option></select></label>`:''}${deliveryMarkup(item)}<div class="hub-thread" id="hub-thread">${threadMarkup(item)}</div><details class="hub-chat-context"><summary>Context & sources</summary><p>${escape(typeof item.context==='string'?item.context:typeof selectedProject(item.project_id)?.context==='string'?selectedProject(item.project_id).context:'')}</p>${button('context','Inspect agent context','code')}</details><form id="hub-feedback-form" class="hub-compose"><div id="hub-targets">${targetsMarkup(value,item)}</div><div id="hub-feedback-attachments" class="hub-attachments">${attachmentMarkup(item.id)}</div>${value.content_hash!==item.content_hash && (value.message || value.targets.length || attachments.get(item.id)?.length)?'<p class="hub-draft-warning">This draft refers to an earlier version. Its original targets are retained.</p>':''}<div id="hub-voice-segments" class="voice-segments" aria-label="Dictated feedback drafts"></div><textarea id="hub-feedback-text" aria-label="Feedback for ${escape(item.title)}" placeholder="${collaborationChat?(canComment(item)?channelOf(item.id)==='private'?'Private message to your agent…':value.ask_agent?'Ask agent · shared with others…':'Message collaborators…':'View access'):'Message your agent… Type @ to reference'}" maxlength="10000">${escape(value.message)}</textarea><p id="hub-feedback-error" class="hub-compose-error" role="alert"></p><input type="file" id="hub-feedback-files" multiple hidden><div id="hub-feedback-recording" class="voice-recording-bar" aria-label="Voice recording" hidden><button id="hub-cancel-voice" type="button" aria-label="Cancel recording" title="Cancel recording">${icon('close')}</button><div class="voice-listening-dots" role="status" aria-label="Listening">${Array.from({length:28},()=>'<span aria-hidden="true"></span>').join('')}</div><button id="hub-stop-voice" type="button" aria-label="Stop recording" title="Stop recording"><span aria-hidden="true"></span></button><button id="hub-send-voice" type="button" aria-label="Send dictated feedback" title="Send dictated feedback">${icon('voiceSend')}</button></div><div class="hub-compose-actions">${button('attach','','attach','aria-label="Attach files" title="Attach files"')}${collaborationChat?button('ask-agent','','robot','id="hub-ask-agent" class="chat-agent-toggle" aria-label="Ask your agent" aria-pressed="false" hidden'):''}${button('reference-slides','','favoriteSlides','aria-label="Reference favorite slides" title="Reference favorite slides"')}<button type="submit" id="hub-send" class="hub-primary" aria-label="Send feedback" title="Send · Enter; new line · Shift+Enter">${icon('voiceSend')}</button></div></form>`;
   }
   function attachmentMarkup(id) {
     chatImages.retain([...attachments.values()].flat());
@@ -739,7 +750,7 @@
     content.innerHTML=`<div class="hub-layout">${sidebar(true)}<main class="hub-workspace"><section class="hub-edit-area" aria-label="Artifact preview"><nav class="hub-crumbs" aria-label="Breadcrumb">${button('home','','grid','aria-label="Back to library" title="Back to library"')}${icon('right')}<button type="button" data-project="${escape(item.project_id)}">${escape(item.project_title || projectTitle(item.project_id))}</button>${icon('right')}<span>${escape(kinds[kindOf(item)].singular)}</span></nav><header class="hub-edit-heading"><div><h1>${escape(item.title)}</h1><div class="hub-version"><span>Version ${escape(item.revision || 1)}</span>${status(item)}</div></div>${button('approve',item.status==='approved'?'Approved':'Approve','check',`class="hub-approve ${item.status==='approved'?'is-approved':''}" ${item.status==='approved'?'disabled':''} title="Approve the displayed version"`)}</header><div id="hub-new-revision" ${state.newRevision?'':'hidden'}>${button('reload','Open updated version','updated','class="hub-approval-note"')}</div>${viewerToolbar(item)}<div id="hub-element-properties" hidden></div><div id="hub-viewer">${viewer(item)}</div>${item.external_dependencies?.length?'<p class="hub-approval-note">External dependencies are mutable. Approval records the local files and does not freeze remote content.</p>':''}<details class="hub-files"><summary>${icon('folder')}Sources & files<span class="hub-count">${fileRecords(item).length}</span></summary>${fileList(item)}<p class="hub-source-hash" title="Content hash">${escape(item.content_hash)}</p><div class="hub-source-links">${button('context','Agent context','code')}${button('move','Move to project','folder')}</div>${item.source_path?`<p class="hub-muted" style="overflow-wrap:anywhere;margin-top:12px">${escape(item.source_path)}</p>`:''}</details></section><aside id="hub-chat" class="hub-chat" aria-label="Artifact conversation">${chatMarkup(item)}</aside></main></div>`;
     doc.title=`${item.title} · Artifact Studio`;
     properties=root.ElementProperties.create({container:doc.getElementById('hub-element-properties'),getVoice:()=>voice,getAnchor:()=>root.ElementProperties.frameAnchor(inspectorRect,doc.getElementById('hub-html-preview')),onPreview:values=>artifactEditor.preview(values),onSend:async()=>{const panel=properties,id=state.active,loading=state.loading,generation=panel.selectionGeneration(),mode=state.detail.mode;if(!await panel.stopVoice()){toast('Recording ended without sending. Review your edit before sending.');return;}if(properties!==panel || state.active!==id || state.loading!==loading || panel.selectionGeneration()!==generation)return;if(state.detail.mode!==mode){toast('Feedback mode changed. Review the current setting before sending.');return false;}return artifactEditor.send(mode);},onCancel:()=>{properties?.cancelVoice();artifactEditor.cancel();}});
-    mountThreads(item,threadFocus);
+    mountThreads(item,threadFocus);showListener(item);
     inspectorSelector=null;bindViewer();syncSelection();bindVoiceFeedback();lockComposer();workspacePanels.refresh();mountSharing();root.StudioAbout?.mountServerVersion();quickAccess.decorateProjects();
   }
   /** Update review status for the displayed snapshot without replacing the preview. */
@@ -786,8 +797,8 @@
         if(thread){const focused=chatThreads.capture(thread);thread.innerHTML=threadMarkup(item);mountThreads(item,focused);if(atBottom)thread.scrollTop=thread.scrollHeight;}
       }
     }
-    if(deliveryChanged || feedbackChanged){
-      const end=doc.getElementById('hub-end-review');if(end)end.hidden=item.delivery?.live_available!==true;
+    if(deliveryChanged || feedbackChanged || doc.getElementById('hub-agent-status')?.dataset.listener==='unknown'){
+      const end=doc.getElementById('hub-end-review');if(end)end.hidden=nativeChat||item.delivery?.live_available!==true;
       const status=doc.getElementById('hub-agent-status');if(status){
         const holder=doc.createElement('div');holder.innerHTML=agentStatusMarkup(item);const next=holder.firstElementChild;
         status.title=next.title;status.setAttribute('aria-label',next.getAttribute('aria-label'));status.innerHTML=next.innerHTML;
@@ -802,16 +813,21 @@
       }
       const dictated=doc.getElementById('hub-send-voice'),label='Send dictated feedback';if(dictated){dictated.setAttribute('aria-label',label);dictated.title=label;}
     }
+    showListener(item);
     syncArtifactStatus(item,detail);
     lockComposer();
   }
   async function refreshArtifactReview(id) {
-    try{const detail=await artifactDetail(id);if(state.active===id)syncArtifactReview(detail);}catch{}
+    const item=state.detail;
+    try{
+      const detail=await artifactDetail(id);
+      if(state.detail===item&&state.active===id)syncArtifactReview(detail);
+    }catch{if(state.detail===item&&state.active===id)showListener(item,true);}
   }
   function renderChat() {
     const node=doc.getElementById('hub-chat');if(!node || !state.detail)return;
     const threadFocus=chatThreads.capture(doc.getElementById('hub-thread'));
-    void voice.stop();node.innerHTML=chatMarkup(state.detail);mountThreads(state.detail,threadFocus);bindVoiceFeedback();const thread=doc.getElementById('hub-thread');thread.scrollTop=thread.scrollHeight;lockComposer();
+    void voice.stop();node.innerHTML=chatMarkup(state.detail);mountThreads(state.detail,threadFocus);showListener(state.detail);bindVoiceFeedback();const thread=doc.getElementById('hub-thread');thread.scrollTop=thread.scrollHeight;lockComposer();
   }
   function lockComposer() {
     for(const control of doc.querySelectorAll('#hub-feedback-form button,#hub-feedback-form textarea,#hub-feedback-form input'))if(!control.closest('.voice-input-controls'))control.disabled=sending.has(state.active)||!canComment(state.detail);
@@ -1527,5 +1543,26 @@
   headerIcons();
   let initialLibrary=loadInitialLibrary();
   setInterval(refresh,12000);
-  setInterval(()=>{if(state.active&&state.detail&&!doc.hidden&&(nativeChat||root.StudioInvitation?.available))void refreshArtifactReview(state.active);},3500);
+  let checkingListener=false;
+  async function checkListener(){
+    const item=state.detail;
+    if(checkingListener||!item||!state.active||doc.hidden||refreshing)return;
+    checkingListener=true;
+    try{
+      if(nativeChat||root.StudioInvitation?.available){
+        await refreshArtifactReview(item.id);
+      }else{
+        const before=item.workflow;
+        const workflow=await api(artifactPath(item.id,'/workflow'));
+        if(item===state.detail && before===item.workflow){
+          syncArtifactReview({...item,workflow,delivery:{live_available:workflow.review_connected}});
+        }
+      }
+    }catch{if(item===state.detail)showListener(item,true);}
+    finally{checkingListener=false;}
+  }
+  root.addEventListener('offline',()=>showListener(state.detail,true));
+  root.addEventListener('online',checkListener);
+  doc.addEventListener('visibilitychange',checkListener);
+  setInterval(checkListener,3500);
 })(typeof window==='undefined'?{}:window);
