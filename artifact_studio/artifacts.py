@@ -35,7 +35,15 @@ from .artifact_models import (
 )
 from .discovery import matches, page
 from .models import ElementGroupTarget, Feedback, FeedbackFile, FeedbackWorkflow, StepTarget
-from .storage import SAFE_ID, ConflictError, Store, decode_attachments, digest, replace_text
+from .storage import (
+    SAFE_ID,
+    ConflictError,
+    ItemInTrash,
+    Store,
+    decode_attachments,
+    digest,
+    replace_text,
+)
 
 LEGACY_PROJECT = "legacy-presentations"
 MAX_FILES = 5000
@@ -585,7 +593,7 @@ class ArtifactStore:
         if db.execute(
             "SELECT 1 FROM library_trash WHERE kind='artifact' AND item=?", (artifact_id,)
         ).fetchone():
-            raise FileNotFoundError("This artifact is in Trash.")
+            raise ItemInTrash("This artifact is in Trash.")
         return db.execute(
             "SELECT * FROM artifact_items WHERE id=?", (self._id(artifact_id),)
         ).fetchone()

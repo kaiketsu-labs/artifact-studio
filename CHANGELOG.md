@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.14.0](https://github.com/kaiketsu-labs/artifact-studio/compare/v0.13.2...v0.14.0) (2026-12-21)
+
+### Library and review
+
+- Move presentations, artifacts, folders and projects to Trash. Restore a group together or permanently empty Trash after reviewing the list. Restored previews can render immediately, even when a thumbnail was in progress during removal. [#307](https://github.com/kaiketsu-labs/artifact-studio/pull/307)
+- Scrub through animation steps, replay a transition and attach a comment to the exact step. Agent activity shows which slide is being edited and links back to the request. [#307](https://github.com/kaiketsu-labs/artifact-studio/pull/307)
+- Agent chat shows when a listener stops, with a separate status for interrupted network checks. [#309](https://github.com/kaiketsu-labs/artifact-studio/pull/309)
+
+### Presenting
+
+- Classic remains the default presenter layout. Choose **Large notes** for a full-height notes pane or **Side by side** to see both slides above your notes. Changing layouts keeps the timer, slide and private notes in place. [#309](https://github.com/kaiketsu-labs/artifact-studio/pull/309)
+
+### Hosting and dependencies
+
+- Hosted preview URLs now use a public handle. The browser exchanges a short-lived proof in a POST body and receives a scoped, partitioned cookie. Allow the preview session POST and preserve the Origin header at your proxy. [Hosting guide](https://github.com/kaiketsu-labs/artifact-studio/blob/v0.14.0/docs/HOSTED.md)
+- Updated Python packages, the Docker base image, uv, the bundled CodeMirror editor and GitHub Actions. [#283](https://github.com/kaiketsu-labs/artifact-studio/pull/283) · [#310](https://github.com/kaiketsu-labs/artifact-studio/pull/310)
+
 ## [0.13.2](https://github.com/kaiketsu-labs/artifact-studio/compare/v0.13.1...v0.13.2) (2026-11-30)
 
 

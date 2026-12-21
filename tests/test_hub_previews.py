@@ -318,3 +318,35 @@ def test_raster_cover_is_bounded_and_does_not_start_chromium(
     finally:
         client.close()
     assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize("kind", ["artifact", "presentation"])
+def test_restore_during_cover_generation_retries_without_failure_cache(
+    registry: ArtifactStore, tmp_path: Path, worker: CoverWorker, kind: str
+) -> None:
+    """Trashing an item while its cover renders must not penalize its next restoration."""
+    from artifact_studio.library_trash import Removal, move, restore
+
+    store = registry.store
+    if kind == "presentation":
+        make_design(store.root / "example-design")
+        deck = store.create("2026-12-01-preview", "Preview", "test-brand")
+        view = registry.get_artifact(deck.id)
+    else:
+        view = register(registry, tmp_path)
+    token = cover_token(store, view)
+
+    def trash_during_render(item: ArtifactView, output: Path) -> Path:
+        move(store, Removal(kind="presentation" if item.legacy_deck_id else "artifact", id=item.id))
+        return image_render(item, output)
+
+    assert hub_previews.request_cover(store, view.id, token, trash_during_render).status == 202
+    worker.jobs.join()
+    assert not cover_path(store, view.id, token).exists()
+    with store.connect() as db:
+        batch = db.execute("SELECT batch FROM library_trash WHERE item=?", (view.id,)).fetchone()
+        assert batch is not None
+    restore(store, str(batch[0]))
+    assert hub_previews.request_cover(store, view.id, token, image_render).status == 202
+    worker.jobs.join()
+    assert hub_previews.request_cover(store, view.id, token, image_render).status == 200
