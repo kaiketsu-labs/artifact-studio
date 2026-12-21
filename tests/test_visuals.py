@@ -622,3 +622,16 @@ def test_pinned_thumbnail_renders_the_original_reveal_after_a_later_edit(store: 
         assert image.size == (480, 270)
         assert image.getpixel((270, 105)) == (255, 100, 0)
         assert image.getpixel((90, 195)) == (0, 160, 80)
+
+
+def test_capture_disarms_source_links_but_keeps_asset_checks(store: Store) -> None:
+    """A hyperlink in an existing deck must not break or contact the network during capture."""
+    slide = store.read(DECK).slides[0]
+    slide.html = '<article class="slide"><a href="https://example.test/secret">Source</a></article>'
+    prepared = snapshot(store, DECK, slide, 1, CaptureOptions())
+    assert "Source" in prepared.document
+    assert "https://example.test/secret" not in prepared.document
+    assert "https://example.test/secret" in slide.html
+    slide.html = '<article class="slide"><img src="https://example.test/image"></article>'
+    with pytest.raises(ValueError, match="local assets"):
+        _ = snapshot(store, DECK, slide, 1, CaptureOptions())

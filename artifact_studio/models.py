@@ -172,6 +172,7 @@ class ElementTarget(StrictModel):
     """An element snapshot anchored to the slide version the human reviewed."""
 
     selector: str = Field(max_length=2000)
+    step: int | None = Field(default=None, ge=0, le=50, strict=True, exclude_if=lambda v: v is None)
     label: str = Field(max_length=200)
     quote: str = Field(default="", max_length=2000)
     html: str = Field(default="", max_length=15000)
@@ -185,11 +186,22 @@ class ElementGroupTarget(StrictModel):
     """A flat collection of original element snapshots from one reviewed slide version."""
 
     kind: Literal["group"] = "group"
+    step: int | None = Field(default=None, ge=0, le=50, strict=True, exclude_if=lambda v: v is None)
     label: str = Field(max_length=200)
     elements: list[ElementTarget] = Field(min_length=1, max_length=100)
 
 
-type SlideTarget = ElementTarget | ElementGroupTarget
+class StepTarget(StrictModel):
+    """A whole-slide comment bound to a specific animation build."""
+
+    kind: Literal["slide"] = "slide"
+    step: int = Field(ge=0, le=50, strict=True)
+    label: str = Field(default="", max_length=200)
+    x: float | None = Field(default=None, ge=0, le=1)
+    y: float | None = Field(default=None, ge=0, le=1)
+
+
+type SlideTarget = ElementTarget | ElementGroupTarget | StepTarget
 
 
 class EditIntent(StrictModel):

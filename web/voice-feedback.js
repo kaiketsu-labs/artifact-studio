@@ -6,15 +6,31 @@
   const proposalFields=value=>Object.fromEntries(proposalKeys.filter(name=>value[name]!==undefined).map(name=>[name,value[name]]));
   const fields=['request_id','message','slide_id','context_slide_id','content_hash','target',...proposalKeys];
   const captureFields=['key','request_id','slide_id','context_slide_id','content_hash','target',...proposalKeys];
-  const targetFields=['selector','label','quote','html','x','y','width','height'];
+  const targetFields=['selector','label','quote','html','x','y','width','height','step'];
   const text=(value,max)=>typeof value==='string'&&value.length<=max;
   const identifier=value=>typeof value==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(value);
   const exact=(value,allowed)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(name=>allowed.includes(name));
   const requestId=value=>typeof value==='string'&&value.length>=8&&value.length<=100;
   const coordinate=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=1;
   /** Validate bounded snapshots independently of live preview elements. */
-  function validElement(value){return exact(value,targetFields)&&text(value.selector,2000)&&text(value.label,200)&&(value.quote===undefined||text(value.quote,2000))&&(value.html===undefined||text(value.html,15000))&&['x','y','width','height'].every(name=>coordinate(value[name]));}
-  function validVoiceTarget(value){return value===null||validElement(value)||exact(value,['kind','label','elements'])&&value.kind==='group'&&text(value.label,200)&&Array.isArray(value.elements)&&value.elements.length>0&&value.elements.length<=100&&value.elements.every(validElement);}
+  const validStep=value=>Number.isInteger(value)&&value>=0&&value<=50;
+  function validElement(value){
+    return exact(value,targetFields)&&(value.step===undefined||validStep(value.step))
+      &&text(value.selector,2000)&&text(value.label,200)
+      &&(value.quote===undefined||text(value.quote,2000))&&(value.html===undefined||text(value.html,15000))
+      &&['x','y','width','height'].every(name=>coordinate(value[name]));
+  }
+  function validVoiceTarget(value){
+    if(value===null)return true;
+    if(value?.kind==='slide'){
+      return exact(value,['kind','label','step','x','y'])&&validStep(value.step)&&text(value.label,200)
+        &&((value.x==null&&value.y==null)||(coordinate(value.x)&&coordinate(value.y)));
+    }
+    if(value?.kind!=='group')return validElement(value);
+    return exact(value,['kind','label','elements','step'])&&(value.step===undefined||validStep(value.step))
+      &&text(value.label,200)&&Array.isArray(value.elements)&&value.elements.length>0&&value.elements.length<=100
+      &&value.elements.every(validElement);
+  }
   function validContext(value){
     if(!requestId(value.request_id)||!identifier(value.slide_id)||!(value.context_slide_id===null||identifier(value.context_slide_id))||!text(value.content_hash,128)||!validVoiceTarget(value.target))return false;
     if(value.design_option_id!==undefined&&(value.element_option_id!==undefined||!(/^[a-f0-9]{32}$/.test(value.design_option_id))||!text(value.design_option_name,60)||value.target!==null))return false;

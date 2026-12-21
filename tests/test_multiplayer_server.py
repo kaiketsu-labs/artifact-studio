@@ -25,6 +25,17 @@ def human(app: MultiplayerApp, name: str) -> httpx.Client:
     )
 
 
+def preview_headers(client: httpx.Client, document: str) -> dict[str, str]:
+    """Exchange the fictional inline proof separately from the logged path."""
+    match = re.search(r'https://preview\.example\.test/(_preview/[^/"\s]+/session)', document)
+    proof = re.search(r'body:"([a-zA-Z0-9_.~-]+)"', document)
+    assert match and proof and proof[1] not in match[0]
+    host = {"host": "preview.example.test"}
+    response = client.post("/" + match[1], content=proof[1], headers={**host, "origin": "null"})
+    assert response.status_code == 204
+    return {**host, "cookie": response.headers["set-cookie"].split(";", 1)[0]}
+
+
 def grant(
     owner: httpx.Client, recipient: str, resource: str, role: str = "edit", kind: str = "artifact"
 ) -> str:
@@ -345,7 +356,9 @@ def test_http_grants_preview_revoke_and_legacy_denial(tmp_path: Path) -> None:
         assert match, preview.text
         root = urlsplit(match.group()).path
         file_path = root + f"/api/artifacts/{app.artifact_id}/revisions/1/files/source.md"
-        assert alice.get(file_path, headers={"host": "preview.example.test"}).status_code == 200
+        assert alice.get(file_path, headers={"host": "preview.example.test"}).status_code == 404
+        cookies = preview_headers(alice, preview.text)
+        assert alice.get(file_path, headers=cookies).status_code == 200
         access = owner.get(
             "/api/workspaces/default/access",
             params={"kind": "artifact", "resource": app.artifact_id},
@@ -359,7 +372,7 @@ def test_http_grants_preview_revoke_and_legacy_denial(tmp_path: Path) -> None:
             == 200
         )
         assert alice.get(prefix + app.artifact_id + "/state").status_code == 404
-        assert alice.get(file_path, headers={"host": "preview.example.test"}).status_code == 404
+        assert alice.get(file_path, headers=cookies).status_code == 404
 
 
 def test_hosted_chat_updates_follow_channel_and_current_grant(tmp_path: Path) -> None:

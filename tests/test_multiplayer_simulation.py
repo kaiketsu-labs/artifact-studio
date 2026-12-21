@@ -254,6 +254,73 @@ def test_shared_history_requires_owner_opt_in_and_preserves_agent_tasks(tmp_path
             assert peer.call("read_chat_attachment", **attachment).is_error
 
 
+def test_shared_claim_exposes_status_but_private_target_stays_private(tmp_path: Path) -> None:
+    """A claim updates only its visible conversation and shared slide presence."""
+    with (
+        running_multiplayer_app(tmp_path / "app", tmp_path / "server.log", unified=True) as app,
+        human(app, "owner") as owner,
+        human(app, "alice") as alice,
+    ):
+        accept(alice, grant(owner, "alice", app.deck_id, role="view"))
+        base = f"/api/workspaces/default/artifacts/{app.deck_id}"
+        editor = owner.post(
+            "/api/workspaces/default/agents",
+            json={"kind": "artifact", "resource": app.deck_id, "name": "Private agent"},
+        ).json()
+        state = owner.get(base + "/state").json()
+        with closing((peer := Peer(app, editor["token"])).client):
+            presence = {"tab": "b" * 32, "slide_id": "cover", "include_work": True}
+            for channel in ("private", "shared"):
+                posted = owner.post(
+                    base + "/chat",
+                    json={
+                        "channel": channel,
+                        "message": f"Fictional {channel} request",
+                        "request_id": f"activity-{channel}-request",
+                        "assigned": editor["id"],
+                        "content_hash": state["content_hash"],
+                        "target": {"kind": "slide", "slide_id": "cover"},
+                    },
+                )
+                posted.raise_for_status()
+                event_id = posted.json()["id"]
+                claim = peer.value(
+                    "claim_feedback",
+                    artifact_id=app.deck_id,
+                    event_id=event_id,
+                    session_id="fictional-session",
+                )
+                visible = alice.post(base + "/presence", json=presence).json()
+                assert bool(visible) == (channel == "shared")
+                if channel == "private":
+                    assert not alice.get(base + "/chat?channel=shared").json()
+                else:
+                    assert visible[0]["event_id"] == -event_id
+                    assert "claim" not in visible[0]
+                    slide = peer.value("get_slide", deck_id=app.deck_id, slide_id="cover")
+                    peer.value(
+                        "revise_slide",
+                        deck_id=app.deck_id,
+                        slide_id="cover",
+                        expected_hash=slide["expected_hash"],
+                        request_id="activity-save",
+                        session_id="fictional-session",
+                        patch_json=json.dumps({"title": "Updated"}),
+                    )
+                    saved = alice.post(base + "/presence", json=presence).json()
+                    assert saved[0]["done"]
+                peer.value(
+                    "reply_to_feedback",
+                    artifact_id=app.deck_id,
+                    event_id=event_id,
+                    claim=claim["claim"],
+                    message="Fictional response",
+                    request_id=f"activity-{channel}-reply",
+                )
+                after = alice.post(base + "/presence", json=presence).json()
+                assert all(item["done"] for item in after)
+
+
 def test_two_people_two_agents_two_workspaces_and_conflicting_slides(tmp_path: Path) -> None:
     with (
         running_multiplayer_app(tmp_path / "server", tmp_path / "server.log") as app,

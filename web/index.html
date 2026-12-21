@@ -158,7 +158,7 @@
   <section class="canvas-area" aria-label="Selected slide">
     <div class="canvas-header">
     <header class="slide-heading">
-      <div class="slide-label"><span id="slide-eyebrow" class="sr-only"></span><h1 id="slide-title"></h1></div>
+      <div class="slide-label"><span id="slide-eyebrow" class="sr-only"></span><h1 id="slide-title"></h1><span id="slide-activity-status" class="slide-activity-status" role="status" hidden></span></div>
       <div class="slide-heading-actions"><button id="hide-slide" type="button" aria-label="Hide slide"></button><button id="approve-button" class="approve"></button></div>
     </header>
     <div class="canvas-tools">
@@ -187,6 +187,14 @@
         <button id="cancel-element-edit" type="button" aria-label="Cancel edit" hidden></button>
         <span class="proposal-sent" id="element-proposal-sent" role="status" hidden></span>
       </div>
+    </div>
+    <div class="build-review" id="build-review" role="group" aria-label="Animation review" hidden>
+      <button type="button" id="build-back" aria-label="Previous animation step"></button>
+      <label for="step-review-range" id="step-review-label"></label>
+      <input type="range" min="0" step="1" id="step-review-range" aria-label="Animation step">
+      <button type="button" id="build-forward" aria-label="Next animation step"></button>
+      <button type="button" id="build-replay" aria-label="Replay step"></button>
+      <button type="button" id="build-exit" aria-label="Return to full slide" hidden></button>
     </div>
     <div id="update-banner" class="update-banner" hidden>New version available.<button id="load-update">Show update</button></div>
     <details id="notes-panel" class="notes-panel">

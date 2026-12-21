@@ -15,6 +15,7 @@ from .authentication import AuthenticationError, AuthProvider, Principal
 from .deployment import DeploymentConfig
 from .designs.transfer import MAX_DESIGN_ZIP
 from .powerpoint.agent_export import AGENT_POWERPOINT_EXPORT
+from .preview_session import preview_request
 from .request_diagnostics import RequestDiagnostics
 
 
@@ -90,7 +91,7 @@ class HostedAuth:
             return
         is_preview = host == self.preview_host
         if is_preview:
-            if method not in ("GET", "HEAD") or not path.startswith("/_preview/"):
+            if not preview_request(scope, headers):
                 await reply(404, "Not found")
                 return
         else:

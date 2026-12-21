@@ -80,6 +80,12 @@ Use the **+** beside **Projects** to add a project or navigation folder. Folder 
 
 Right-click a library card or related-artifact row for its open/view, conversation, move, share, link and context actions; owned artifacts also offer **Version history**, while presentations offer **Present**. Project and folder rows offer their navigation, creation and movement actions. Right-click blank library space to create or import work. **Shift+F10** or the keyboard Menu key opens the focused item's menu; arrows and Home/End navigate, and Escape returns focus. Inputs, links and authored controls keep native menus outside active element selection.
 
+### Remove and restore library items
+
+In the library, use **… → Move to Trash** on an artifact or presentation, or open the menu for a project or folder. A project or folder takes its contents with it. **Remove folder** just ungroups the children. The built-in Presentations group is reserved. Workspace owners can open **Trash** in the sidebar and restore a batch to its original location. Restore a missing parent before a separately removed child. Restoring shared work makes existing grants effective again.
+
+**Empty Trash → Delete permanently** removes all listed batches from the workspace, including Studio-owned files, history, comments, and direct grants. It requires a fresh confirmation if the list changes. External source files, other computers, separate Git repositories and existing backups can retain copies.
+
 ### Designs and work
 
 The sidebar’s **Designs** opens registered design packs and their examples, with the workspace default marked. They are excluded from **All artifacts** and project counts. Presentations created from a design remain normal artifacts. Classification uses each pack’s `design.json`; files and existing links stay in place.

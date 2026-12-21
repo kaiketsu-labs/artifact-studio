@@ -5,6 +5,7 @@ import hashlib
 import json
 import mimetypes
 import secrets
+import sqlite3
 from datetime import UTC, datetime
 from typing import Literal, cast
 
@@ -23,6 +24,35 @@ from .version_authors import revision_author
 from .version_history import capture_slide_version
 
 _SIGNED_RECEIPT_PREFIX = "v2."
+
+
+def purge_offline_edits(db: sqlite3.Connection, workspace: str) -> None:
+    """Remove only attributable offline operations before deleting the attached receipts."""
+    tables = {
+        row[0] for row in db.execute("SELECT name FROM shared.sqlite_master WHERE type='table'")
+    }
+    if "offline_edits" not in tables:
+        return
+    _ = db.execute("CREATE TEMP TABLE trash_offline_edits (operation TEXT PRIMARY KEY)")
+    if "offline_edit_scopes" in tables:
+        _ = db.execute(
+            "INSERT INTO trash_offline_edits SELECT operation FROM shared.offline_edit_scopes "
+            "WHERE workspace=? AND deck IN trash_ids",
+            (workspace,),
+        )
+    # Older unsigned receipts carry the scope in the receipt source. Never infer
+    # the scope of an untracked signed edit from potentially identical slide text.
+    if "offline_receipt_sources" in tables:
+        _ = db.execute(
+            "INSERT OR IGNORE INTO trash_offline_edits SELECT operation FROM shared.offline_edits "
+            "WHERE receipt IN (SELECT token_hash FROM shared.offline_receipts "
+            "WHERE workspace=? AND deck IN trash_ids)",
+            (workspace,),
+        )
+    for table in ("offline_edit_owners", "offline_edit_scopes", "offline_edits"):
+        if table in tables:
+            _ = db.execute(f"DELETE FROM shared.{table} WHERE operation IN trash_offline_edits")
+    _ = db.execute("DROP TABLE temp.trash_offline_edits")
 
 
 def _preview_assets(store: Store, deck_id: str) -> tuple[str, dict[str, str]]:
@@ -107,6 +137,10 @@ class OfflineDelivery:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS offline_edit_owners ("
                 "operation TEXT PRIMARY KEY, owner_key TEXT NOT NULL)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS offline_edit_scopes ("
+                "operation TEXT PRIMARY KEY, workspace TEXT NOT NULL, deck TEXT NOT NULL)"
             )
             db.execute(
                 "CREATE INDEX IF NOT EXISTS offline_edit_owner_key "
@@ -374,6 +408,10 @@ class OfflineDelivery:
                     )
                 else:
                     before_source = cast(str, prior["before_source"])
+                _ = db.execute(
+                    "INSERT OR IGNORE INTO offline_edit_scopes VALUES (?,?,?)",
+                    (operation, scope.workspace, scope.resource),
+                )
             with revision_author(author):
                 before = Slide.model_validate_json(before_source)
                 predicted = before.model_copy(update={"html": html})

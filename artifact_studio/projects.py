@@ -651,6 +651,11 @@ class AssetEmbedder:
         """Keep all imports unless a specific output surface omits external resources."""
         return False
 
+    @staticmethod
+    def hyperlink(value: str) -> str:
+        """Preserve normal navigation in export documents."""
+        return value
+
     def markup(self, text: str, directory: Path | None = None) -> str:
         """Inline HTML/SVG dependencies while preserving ordinary hyperlinks and markup."""
         parser = EmbeddedMarkup(self, directory)
@@ -719,7 +724,7 @@ class EmbeddedMarkup(HTMLParser):
                 and name == "href"
                 and urlsplit(value).scheme in {"https", "http", "mailto", "tel"}
             ):
-                result = value
+                result = self.embedder.hyperlink(value)
             else:
                 result = self.embedder.asset(value, self.directory)
             quote = '"' if match[4] is not None else "'" if match[5] is not None else '"'

@@ -24,7 +24,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import __version__
 from .artifact_models import ArtifactTarget
-from .artifact_preview import artifact_file_headers, preview_document, preview_headers
+from .artifact_preview import artifact_file_headers, preview_document
 from .artifacts import ArtifactStore
 from .authentication import AuthProvider, Principal, load_auth_provider
 from .deck_presence import DeckPresence, DeckViewer, PresenceInput
@@ -57,6 +57,13 @@ from .offline_delivery import (
     OfflineSnapshotInput,
 )
 from .offline_identity import cache_scope
+from .preview_session import (
+    preview_cookie,
+    preview_handle,
+    preview_response,
+    resource_proof,
+    session_proof,
+)
 from .project_sync import (
     ProjectGitHubSync,
     ProjectSyncResolution,
@@ -691,7 +698,13 @@ def create_app(
         request: Request, workspace: str, artifact: str, body: PresenceInput
     ) -> list[DeckViewer]:
         """Refresh one human's slide position and return current viewers of this deck."""
-        return presence.update(actor_of(request), Scope(workspace, "artifact", artifact), body)
+        actor = actor_of(request)
+        scope = Scope(workspace, "artifact", artifact)
+        with hub.locked():
+            viewers = presence.update(actor, scope, body)
+            if body.include_work and body.slide_id:
+                viewers.extend(chat.slide_work(actor, scope, body.slide_id))
+            return viewers
 
     @app.get("/api/workspaces/{workspace}/artifacts/{artifact}/chat")
     def history(
@@ -937,11 +950,11 @@ def create_app(
                     f"form-action 'none'; frame-ancestors {config.public_url}"
                 )
                 return HTMLResponse(document, headers={"Content-Security-Policy": policy})
-            token = secrets.token_urlsafe(32)
+            token = "v2~" + secrets.token_urlsafe(32)
             if history_revision is not None:
                 token = HISTORY_PREVIEW_PREFIX + token
             revision = history_revision if history_revision is not None else item.revision
-            root = config.preview_url + "/_preview/" + token
+            root = config.preview_url + "/_preview/" + preview_handle(token)
             document = preview_document(service, artifact, config.public_url, revision, root)
             with hub.connect() as db:
                 db.execute("DELETE FROM preview_tickets WHERE expires<?", (time.time(),))
@@ -956,16 +969,31 @@ def create_app(
                         time.time() + 3600,
                     ),
                 )
-            return HTMLResponse(
-                document, headers=preview_headers(artifact, revision, config.public_url, root)
-            )
+            return preview_response(document, config.public_url, root, token, artifact, revision)
+
+    @app.post("/_preview/{token}/session")
+    async def preview_session(token: str, request: Request) -> Response:
+        proof = await session_proof(request, token)
+        if not proof.removeprefix(HISTORY_PREVIEW_PREFIX).startswith("v2~"):
+            raise AccessDenied
+        with hub.connect() as db:
+            row = db.execute(
+                "SELECT expires FROM preview_tickets WHERE token=? AND expires>?",
+                (checksum(proof), time.time()),
+            ).fetchone()
+        if not row:
+            raise AccessDenied
+        return preview_cookie(proof, max(1, int(row["expires"] - time.time())))
 
     @app.api_route("/_preview/{token}/{path:path}", methods=["GET", "HEAD"])
     def preview_file(token: str, path: str, request: Request) -> Response:
+        proof = resource_proof(request, token)
+        if not proof.removeprefix(HISTORY_PREVIEW_PREFIX).startswith("v2~"):
+            raise AccessDenied
         with hub.locked(), hub.connect() as db:
             row = db.execute(
                 "SELECT * FROM preview_tickets WHERE token=? AND expires>?",
-                (checksum(token), time.time()),
+                (checksum(proof), time.time()),
             ).fetchone()
             if not row:
                 raise AccessDenied
@@ -974,7 +1002,7 @@ def create_app(
                 Scope(cast(str, row["workspace"]), "artifact", cast(str, row["artifact"])),
             )
             hub.require(actor, scope)
-            if token.startswith(HISTORY_PREVIEW_PREFIX) and not hub.owner(actor, scope.workspace):
+            if proof.startswith(HISTORY_PREVIEW_PREFIX) and not hub.owner(actor, scope.workspace):
                 raise AccessDenied
             revision = cast(int, row["revision"])
             root = config.preview_url + "/_preview/" + token
@@ -991,10 +1019,14 @@ def create_app(
                 return FileResponse(PROJECT / path, headers=headers)
             if not path.startswith(prefix):
                 raise AccessDenied
-            data = ArtifactStore(hub.store(scope.workspace)).verified_revision_file(
-                scope.resource, revision, path[len(prefix) :]
+            return verified_file_response(
+                ArtifactStore(hub.store(scope.workspace)),
+                scope.resource,
+                revision,
+                path[len(prefix) :],
+                headers,
+                request,
             )
-            return verified_file_response(data, path, headers, request)
 
     app.mount("/", mcp_app)
     return app

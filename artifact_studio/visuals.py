@@ -162,8 +162,33 @@ def capture_queue_status(probe_renderer: bool = False) -> dict[str, object]:
     return {**_RENDER_QUEUE.status(), "renderer": renderer_status()}
 
 
+class _CaptureMarkup(SlideMarkup):
+    """Allow inert outbound links only in the capture renderer."""
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Validate all other attributes and embedded resources as usual."""
+        if tag == "a":
+            attrs = [
+                (
+                    name,
+                    "#"
+                    if name == "href"
+                    and value
+                    and urlsplit(value).scheme in {"http", "https", "mailto", "tel"}
+                    else value,
+                )
+                for name, value in attrs
+            ]
+        super().handle_starttag(tag, attrs)
+
+
 class ReviewEmbedder(AssetEmbedder):
     """Bound local dependency reads before allocating or encoding their contents."""
+
+    @staticmethod
+    def hyperlink(value: str) -> str:
+        """Keep linked text styled while removing destinations from captures."""
+        return "#"
 
     def __init__(self, folder: Path) -> None:
         """Track distinct files while retaining the ordinary export boundary."""
@@ -329,7 +354,14 @@ def snapshot(
     page_design: PageDesign | None = None,
 ) -> Snapshot:
     """Embed bounded local assets and exclude private context from the renderer document."""
-    if slide.interactive_html and options.stage not in {None, 0}:
+    if (
+        slide.interactive_html
+        and options.stage not in {None, 0}
+        and (
+            "data-steps" not in slide.interactive_html.lower()
+            or "artifactStudioSetState" not in slide.interactive_html
+        )
+    ):
         raise ValueError(
             "Custom interactive slides use stage 0 plus elapsed_ms, or null for final."
         )
@@ -337,7 +369,7 @@ def snapshot(
     content_hash = store.content_hash(
         deck_id, slide, design_hash=page_design.design_hash if page_design else None
     )
-    SlideMarkup().feed(slide.html)
+    _CaptureMarkup().feed(slide.html)
     folder = store.folder(deck_id)
     embedder = scoped_embedder if scoped_embedder is not None else ReviewEmbedder(folder)
     theme = embedder.css(embedder.local_path("theme.css").read_text()).replace("<", r"\3c ")

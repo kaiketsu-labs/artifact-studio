@@ -16,8 +16,14 @@ from urllib.parse import quote, urlsplit
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
-from .artifact_preview import artifact_file_headers
+from .artifact_preview import artifact_file_headers, preview_fonts
 from .artifacts import ArtifactStore
+from .preview_session import (
+    credentialed_document,
+    preview_cookie,
+    resource_proof,
+    session_proof,
+)
 
 _WEB = frozenset(
     {
@@ -31,9 +37,23 @@ _PROJECT = Path(__file__).resolve().parent.parent
 
 
 def verified_file_response(
-    data: bytes, path: str, headers: dict[str, str], request: Request
+    store: ArtifactStore,
+    artifact_id: str,
+    revision: int,
+    path: str,
+    headers: dict[str, str],
+    request: Request,
 ) -> Response:
     """Serve pinned bytes, retaining ordinary media seeking without reopening a file."""
+    data = store.verified_revision_file(artifact_id, revision, path)
+    destination = request.headers.get("sec-fetch-dest")
+    mime = mimetypes.guess_type(path)[0]
+    frame = destination in {"iframe", "frame"} and mime == "text/html"
+    if frame or (destination == "style" and mime == "text/css"):
+        data = preview_fonts(data, store, artifact_id, revision, path)
+    if frame:
+        root = str(request.base_url).rstrip("/") + "/_preview/" + request.path_params["token"]
+        data = credentialed_document(data.decode("utf-8-sig"), root).encode()
     size = len(data)
     headers["Accept-Ranges"] = "bytes"
     headers["Content-Length"] = str(size)
@@ -107,14 +127,15 @@ class HostedPreviewService:
         self._key = secrets.token_bytes(32)
 
     def issue(self, artifact_id: str, revision: int) -> str:
-        """Return a resource root bound to an existing immutable revision."""
+        """Issue the private proof for an existing immutable revision."""
         self.store.get_artifact_revision(artifact_id, revision)
         payload = json.dumps(
-            [artifact_id, revision, int(time.time()) + self.ttl], separators=(",", ":")
+            [artifact_id, revision, int(time.time()) + self.ttl, secrets.token_hex(16)],
+            separators=(",", ":"),
         ).encode()
         encoded = base64.urlsafe_b64encode(payload).rstrip(b"=").decode()
         signature = hmac.new(self._key, encoded.encode(), hashlib.sha256).hexdigest()
-        return f"{self.preview_url}/_preview/{encoded}.{signature}"
+        return f"{encoded}.{signature}"
 
     def verify(self, token: str) -> tuple[str, int]:
         """Authenticate and check a capability without accepting malformed input."""
@@ -128,7 +149,7 @@ class HostedPreviewService:
                 json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))),
             )
             if (
-                len(value) != 3
+                len(value) != 4
                 or not isinstance(value[0], str)
                 or type(value[1]) is not int
                 or value[1] < 1
@@ -145,11 +166,19 @@ def hosted_preview_router(service: HostedPreviewService) -> APIRouter:
     """Expose only signed bundle files and the four trusted runtime scripts."""
     router = APIRouter()
 
+    @router.post("/_preview/{token}/session")
+    async def session(token: str, request: Request) -> Response:
+        if str(request.base_url).rstrip("/") != service.preview_url:
+            raise HTTPException(404, "Preview resource unavailable")
+        proof = await session_proof(request, token)
+        service.verify(proof)
+        return preview_cookie(proof, service.ttl)
+
     @router.api_route("/_preview/{token}/{path:path}", methods=["GET", "HEAD"])
     def resource(token: str, path: str, request: Request) -> Response:
         if str(request.base_url).rstrip("/") != service.preview_url:
             raise HTTPException(status_code=404, detail="Preview resource unavailable")
-        artifact_id, revision = service.verify(token)
+        artifact_id, revision = service.verify(resource_proof(request, token))
         root = f"{service.preview_url}/_preview/{token}"
         # Starlette decodes path parameters, including percent escapes.
         decoded_prefix = f"api/artifacts/{artifact_id}/revisions/{revision}/files/"
@@ -163,14 +192,18 @@ def hosted_preview_router(service: HostedPreviewService) -> APIRouter:
             if path in _WEB:
                 target = _PROJECT / path
             elif path.startswith(decoded_prefix):
-                data = service.store.verified_revision_file(
-                    artifact_id, revision, path[len(decoded_prefix) :]
-                )
                 if download:
                     headers["Content-Disposition"] = "attachment; filename*=utf-8''" + quote(
                         Path(path).name
                     )
-                return verified_file_response(data, path, headers, request)
+                return verified_file_response(
+                    service.store,
+                    artifact_id,
+                    revision,
+                    path[len(decoded_prefix) :],
+                    headers,
+                    request,
+                )
             else:
                 raise ValueError
         except (ValueError, OSError, KeyError) as error:

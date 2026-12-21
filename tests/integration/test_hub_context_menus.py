@@ -35,7 +35,7 @@ def test_artifact_cards_keyboard_history_share_copy_and_move(
     page.keyboard.press("ArrowDown")
     expect(page.get_by_role("menuitem", name="View", exact=True)).to_be_focused()
     page.keyboard.press("End")
-    expect(page.get_by_role("menuitem", name="Agent context", exact=True)).to_be_focused()
+    expect(page.get_by_role("menuitem", name="Move to Trash", exact=True)).to_be_focused()
     _ = page.screenshot(path=str(artifacts / "artifact-menu-light.png"))
     page.keyboard.press("Escape")
     expect(card).to_be_focused()
@@ -264,3 +264,40 @@ def test_native_menus_selection_groups_and_legacy_commands(
     page.get_by_role("menuitem", name="New presentation", exact=True).click()
     expect(page).to_have_url(f"{live_app.url}/?editor=1&new=1")
     expect(page.locator("#new-dialog")).to_be_visible()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_restore_and_empty_trash(
+    live_app: RunningApp, page: Page, tmp_path: Path, artifacts: Path, width: int
+) -> None:
+    """An owner can cancel, restore, and explicitly purge a fictional item."""
+    _, item, _, _, source = register(live_app, tmp_path)
+    page.set_viewport_size({"width": width, "height": 820})
+    page.goto(live_app.url)
+    card = page.locator(f'[data-artifact="{item.id}"]')
+    actions = page.get_by_role("button", name="Actions for Fictional page", exact=True)
+    actions.click()
+    page.get_by_role("menuitem", name="Move to Trash").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(card).to_be_visible()
+    for restore in [True, False]:
+        card.press("Shift+F10")
+        page.get_by_role("menuitem", name="Move to Trash").click()
+        dialog.get_by_role("button", name="Move to Trash").click()
+        expect(card).to_have_count(0)
+        page.get_by_role("button", name="Trash", exact=True).click()
+        if restore:
+            dialog.get_by_role("button", name="Restore Fictional page").click()
+            expect(card).to_be_visible()
+        else:
+            dialog.get_by_role("button", name="Empty Trash…").click()
+            expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
+            _ = page.screenshot(path=str(artifacts / f"trash-confirm-{width}.png"))
+            dialog.get_by_role("button", name="Delete permanently").click()
+            expect(page.get_by_text("Trash emptied.")).to_be_visible()
+            page.reload()
+            page.get_by_role("button", name="Trash", exact=True).click()
+            expect(dialog.get_by_text("Trash is empty.")).to_be_visible()
+    assert source.is_file()

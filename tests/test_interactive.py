@@ -276,3 +276,40 @@ document.getElementById('state').textContent=value;window.artifactStudio.emitSta
             page.wait_for_function("() => !document.body.classList.contains('single-screen')")
         finally:
             browser.close()
+
+
+@pytest.mark.skipif(os.environ.get("ARTIFACT_STUDIO_RENDER_TESTS") != "1", reason="Opt-in Chromium")
+def test_capture_declared_step_and_time_override_legacy_guess(tmp_path: Path) -> None:
+    """An explicit click number wins over a time-only author capture hook."""
+    from PIL import Image
+
+    make_design(tmp_path / TEMPLATE_ID)
+    store = Store(tmp_path, tmp_path / "review.sqlite3")
+    slide = store.read(TEMPLATE_ID).slides[0]
+    store.revise(
+        TEMPLATE_ID,
+        slide.id,
+        digest(slide.model_dump_json()),
+        "timed-build-capture",
+        SlidePatch(
+            interactive_html=(
+                '<main data-steps="3"></main><script>'
+                "window.artifactStudioSetState=({step},ctx)=>{document.body.style.background="
+                'step===2&&ctx.elapsed_ms===125?"#456789":"red"};'
+                'window.artifactStudioCapture=()=>{document.body.style.background="blue"};'
+                "</script>"
+            )
+        ),
+    )
+    result = capture(
+        store,
+        TEMPLATE_ID,
+        tmp_path / "captures",
+        slide_id=slide.id,
+        options=CaptureOptions(stage=2, elapsed_ms=125),
+    )
+    frame = result.frames[0]
+    assert frame.diagnostics is not None
+    assert frame.diagnostics.reveal_steps == 3
+    with Image.open(frame.path) as rendered:
+        assert rendered.convert("RGB").getpixel((500, 300)) == (69, 103, 137)

@@ -13,6 +13,25 @@ logger = logging.getLogger("artifact_studio.hosted.requests")
 request_id_context: ContextVar[str | None] = ContextVar("hosted_request_id", default=None)
 
 
+def route_group(path: str) -> str:
+    """Map requests to fixed low-cardinality categories without emitting user input."""
+    if path.startswith("/_preview/"):
+        return "preview"
+    if path == "/mcp" or path.startswith("/mcp/"):
+        return "mcp"
+    if path == "/api/review/hooks":
+        return "hook"
+    if path.startswith(("/api/agent/", "/api/agents/")):
+        return "agent"
+    if path.startswith("/workspaces/"):
+        return "shared"
+    if path.startswith("/api/"):
+        return "api"
+    if path.startswith(("/web/", "/runtime/")):
+        return "static"
+    return "browser"
+
+
 class RequestDiagnostics:
     def __init__(self, app: ASGIApp, preview_host: str) -> None:
         self.app, self.preview_host = app, preview_host
@@ -91,10 +110,13 @@ class RequestDiagnostics:
             # Never log paths, query strings, identities, headers, or request bodies.
             logger.log(
                 logging.INFO if outcome == "ok" else logging.WARNING,
-                "hosted_request id=%s kind=%s outcome=%s status=%d duration_ms=%d",
+                "hosted_request id=%s kind=%s outcome=%s status=%d duration_ms=%d%s",
                 request_id,
                 "preview" if preview else "workspace",
                 outcome,
                 status[0],
                 elapsed_ms,
+                f" route={route_group(scope['path'])}"
+                if outcome == "authorization_failure"
+                else "",
             )

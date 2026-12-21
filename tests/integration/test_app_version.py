@@ -189,7 +189,9 @@ def test_failed_update_requests_recover_without_a_stale_offer(
         expect(dialog).to_contain_text("Update available: v9.0.0")
         page.route("**/api/app-info/settings", lambda route: route.fulfill(status=503))
         checkbox = dialog.get_by_role("checkbox", name="Include nightly builds")
-        checkbox.check()
+        # A fast rejection can restore the preference before check() inspects the DOM.
+        expect(checkbox).not_to_be_checked()
+        checkbox.click()
         expect(dialog).to_contain_text("Could not save the update preference.")
         expect(checkbox).not_to_be_checked()
         expect(checkbox).to_be_enabled()

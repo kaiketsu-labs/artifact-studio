@@ -103,6 +103,7 @@ def test_registered_routes_are_reviewed() -> None:
     modules = (
         "app",
         "artifact_api",
+        "library_trash",
         "chat_references",
         "share_api",
         "history_api",
@@ -115,6 +116,7 @@ def test_registered_routes_are_reviewed() -> None:
     )
     # Local management, host integrations, and the unscoped local MCP are excluded.
     denied = {
+        ("GET", "/api/decks/{deck_id}/activity"),
         ("GET", "/api/copilot/setup/{document}"),
         ("POST", "/api/app-info/settings"),
         ("GET", "/api/libraries"),
@@ -154,6 +156,8 @@ def test_registered_routes_are_reviewed() -> None:
                 ):
                     continue
                 method, route = decorator.func.attr.upper(), decorator.args[0].value
+                if module == "library_trash":
+                    route = "/api/hub/trash" + route
                 if module == "share_api":
                     route = "/api/shares" + route
                 sample = re.sub(r"\{[^}]+\}", "example", route)

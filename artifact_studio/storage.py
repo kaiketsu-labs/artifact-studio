@@ -203,6 +203,10 @@ class Store:
                 CREATE TABLE IF NOT EXISTS design_archives (folder TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS workspace_settings (
                     key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS library_trash (
+                    kind TEXT NOT NULL, item TEXT NOT NULL, title TEXT NOT NULL,
+                    batch TEXT NOT NULL, is_root INTEGER NOT NULL, removed TEXT NOT NULL,
+                    PRIMARY KEY(kind,item));
                 CREATE TABLE IF NOT EXISTS archived_decks (
                     deck TEXT PRIMARY KEY, archived_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS review_sessions (
@@ -238,6 +242,11 @@ class Store:
                 CREATE TABLE IF NOT EXISTS approvals (
                     deck TEXT, slide TEXT, content_hash TEXT,
                     PRIMARY KEY(deck, slide));
+                CREATE TABLE IF NOT EXISTS slide_activity (
+                    deck TEXT NOT NULL, slide TEXT NOT NULL, session TEXT NOT NULL,
+                    event INTEGER NOT NULL, name TEXT NOT NULL, started REAL NOT NULL,
+                    expires REAL NOT NULL, done INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(deck,slide,session,event));
                 CREATE TABLE IF NOT EXISTS slide_views (
                     deck TEXT NOT NULL, slide TEXT NOT NULL, content_hash TEXT NOT NULL,
                     PRIMARY KEY(deck, slide));
@@ -444,6 +453,11 @@ class Store:
         """Resolve a presentation ID without permitting directory traversal."""
         if not SAFE_ID.fullmatch(deck_id):
             raise ValueError("Invalid presentation ID.")
+        with self.connect() as db:
+            if db.execute(
+                "SELECT 1 FROM library_trash WHERE kind='presentation' AND item=?", (deck_id,)
+            ).fetchone():
+                raise FileNotFoundError("This presentation is in Trash.")
         folder = (self.root / deck_id).resolve()
         if not folder.is_relative_to(self.root):
             raise ValueError("Presentation must be inside the collection.")
@@ -774,8 +788,14 @@ class Store:
         """List compatible presentations by their recoverable workspace visibility."""
         with self.connect() as db:
             removed = {cast(str, row[0]) for row in db.execute("SELECT deck FROM archived_decks")}
+            trashed = {
+                row[0]
+                for row in db.execute("SELECT item FROM library_trash WHERE kind='presentation'")
+            }
         result: list[dict[str, str]] = []
         for file in sorted(self.root.glob("*/index.html")):
+            if file.parent.name in trashed:
+                continue
             if file.parent.name.startswith("."):
                 continue
             if (file.parent.name in removed) != archived:
@@ -831,6 +851,7 @@ class Store:
         patch: SlidePatch,
         *,
         prepare_interactive: Callable[[str], str] | None = None,
+        activity_session: str | None = None,
     ) -> SlideView:
         """Return the revision's recorded write-time hashes, never infer a legacy baseline."""
         result = self._revise(
@@ -840,6 +861,7 @@ class Store:
             request_id,
             patch,
             prepare_interactive=prepare_interactive,
+            activity_session=activity_session,
         )
         if not isinstance(result, SlideView):
             raise ConflictError(
@@ -877,6 +899,7 @@ class Store:
         patch: SlidePatch,
         *,
         prepare_interactive: Callable[[str], str] | None = None,
+        activity_session: str | None = None,
         derived_identity: str | None = None,
         derive: Callable[[Slide], SlidePatch] | None = None,
     ) -> Slide:
@@ -940,6 +963,10 @@ class Store:
                 deck.slides[deck.slides.index(slide)] = revised
                 self.write(deck_id, deck)
                 if revised.revision != slide.revision:
+                    if activity_session is not None:
+                        from .slide_activity import mark_saved
+
+                        mark_saved(db, deck_id, slide_id, activity_session)
                     capture_slide_version(
                         db, deck_id, revised, saved_at=datetime.now(UTC).isoformat(), authored=True
                     )
@@ -1229,6 +1256,12 @@ class Store:
                 element_context_hash=element_context_hash,
                 element_option_name=element_option_name,
             )
+            if author == "agent" and reply_to is not None:
+                _ = db.execute(
+                    "UPDATE slide_activity SET done=1, expires=0 WHERE deck=? AND event=? "
+                    "AND expires>?",
+                    (deck_id, reply_to, time.time()),
+                )
             _ = db.execute(
                 "INSERT INTO operations VALUES (?,?,?,?)",
                 (deck_id, request_id, payload_hash, result),

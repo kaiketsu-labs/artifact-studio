@@ -173,3 +173,26 @@
 .chat-agent-dot.is-connected { background:var(--hub-green); border-color:var(--hub-green); }
 .chat-agent-status:focus-visible { outline:none; color:var(--hub-blue,#315fce); box-shadow:inset 0 -2px currentColor; }
 .chat-agent-status:focus-visible::after { pointer-events:none; content:attr(title); position:absolute; z-index:10; top:calc(100% + 8px); right:0; width:max-content; max-width:240px; padding:6px 8px; border:1px solid var(--hub-line); border-radius:6px; background:var(--hub-panel); color:var(--hub-ink); font-size:11px; line-height:1.4; box-shadow:0 3px 12px #0002; }
+
+.hub-trash-items, .hub-trash-summary {
+  max-height: 45vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 0;
+  list-style: none;
+  margin: 0;
+}
+.hub-trash-items li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--hub-line);
+}
+.hub-trash-items small { display: block; color: var(--hub-muted); text-transform: capitalize; }
+.hub-trash-items button { flex-shrink: 0; color: var(--hub-blue); }
+.hub-trash-name { font-weight: 600; overflow-wrap: anywhere; }
+.hub-trash-summary li { padding: 4px 0; }
+.hub-dialog .hub-trash-confirm { color: white; background: #b42332; }
+.hub-dialog .hub-trash-confirm:hover { background: #961e2b; }

@@ -1,12 +1,15 @@
 """Opaque-origin artifact previews with immutable, bundle-scoped dependencies."""
 
+import base64
+import re
 from html import escape
 from html.parser import HTMLParser
 from pathlib import PurePosixPath
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 
 from .artifact_models import ArtifactView
 from .artifacts import ArtifactStore
+from .css_assets import embed_css
 from .local_http import validate_local_url
 
 BRIDGE_PATH = "/web/artifact-bridge.js"
@@ -81,6 +84,11 @@ def artifact_file_headers(
     return {
         **preview_headers(artifact_id, revision, origin, resource_root),
         "Access-Control-Allow-Origin": "null",
+        **(
+            {"Access-Control-Allow-Credentials": "true"}
+            if resource_root and "/_preview/" in resource_root
+            else {}
+        ),
         "Cross-Origin-Resource-Policy": "cross-origin",
         "Access-Control-Allow-Methods": "GET, HEAD",
     }
@@ -92,12 +100,20 @@ class _HeadLocation(HTMLParser):
     def __init__(self, source: str) -> None:
         """Index source lines while leaving the authored document byte-for-byte intact."""
         super().__init__(convert_charrefs=False)
+        self.styles: list[tuple[int, int]] = []
         self.head_end: int | None = None
         self.html_end: int | None = None
         self.line_offsets: list[int] = [0]
         for line in source.split("\n"):
             self.line_offsets.append(self.line_offsets[-1] + len(line) + 1)
         self.feed(source)
+
+    def handle_data(self, data: str) -> None:
+        """Locate inline CSS while preserving text and scripts containing CSS examples."""
+        if self.lasttag == "style" and self.cdata_elem == "style":
+            line, column = self.getpos()
+            start = self.line_offsets[line - 1] + column
+            self.styles.append((start, start + len(data)))
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         """Record only the first document and head opening positions."""
@@ -109,7 +125,7 @@ class _HeadLocation(HTMLParser):
             self.html_end = end
 
 
-def _with_head(source: str, additions: str) -> str:
+def with_preview_head(source: str, additions: str) -> str:
     """Prepend trusted preview setup without serializing or rewriting authored scripts."""
     location = _HeadLocation(source)
     if location.head_end is not None:
@@ -119,6 +135,57 @@ def _with_head(source: str, additions: str) -> str:
             source[: location.html_end] + f"<head>{additions}</head>" + source[location.html_end :]
         )
     return f"<!doctype html><html><head>{additions}</head><body>{source}</body></html>"
+
+
+_FONT_BLOCK = re.compile(r"@font-face\s*\{[^{}<>]*\}", re.IGNORECASE)
+_FONT_TYPES = {".ttf": "ttf", ".woff": "woff", ".woff2": "woff2", ".otf": "otf"}
+
+
+def preview_fonts(
+    data: bytes, store: ArtifactStore, artifact_id: str, revision: int, path: str
+) -> bytes:
+    """Embed verified local CSS fonts because browsers always fetch fonts anonymously."""
+    if len(data) > 4 * 1024 * 1024 or b"@font-face" not in data.lower():
+        return data
+    root = "https://bundle.invalid/files/"
+    base = root + quote(path, safe="/")
+    budget = 16 * 1024 * 1024
+    remaining = 128
+
+    def font(url: str) -> str:
+        nonlocal budget, remaining
+        if not remaining or budget <= 0 or url.startswith(("/", "#")) or urlsplit(url).scheme:
+            return url
+        resolved = urljoin(base, url)
+        if not resolved.startswith(root):
+            return url
+        relative = unquote(urlsplit(resolved.removeprefix(root)).path)
+        kind = _FONT_TYPES.get(PurePosixPath(relative).suffix.lower())
+        if not kind:
+            return url
+        remaining -= 1
+        raw = store.verified_revision_file(artifact_id, revision, relative)
+        budget -= len(raw)
+        if budget < 0:
+            return url
+        return f"data:font/{kind};base64," + base64.b64encode(raw).decode("ascii")
+
+    def rewrite(match: re.Match[str]) -> str:
+        try:
+            return embed_css(match[0], font, lambda _: "")
+        except ValueError, FileNotFoundError, KeyError:
+            return match[0]
+
+    source = data.decode("utf-8-sig")
+    if path.lower().endswith(".css"):
+        return _FONT_BLOCK.sub(rewrite, source).encode()
+    chunks: list[str] = []
+    previous = 0
+    for start, end in _HeadLocation(source).styles:
+        chunks.extend((source[previous:start], _FONT_BLOCK.sub(rewrite, source[start:end])))
+        previous = end
+    chunks.append(source[previous:])
+    return "".join(chunks).encode()
 
 
 def preview_document(
@@ -131,9 +198,10 @@ def preview_document(
     """Render owned HTML, Markdown, images or text without exposing project context."""
     origin = _origin(origin, origin if resource_root is not None else None)
     artifact, files = store.verified_snapshot(artifact_id, revision, paths="preview")
-    return preview_document_from_source(
-        artifact, origin, files.get(artifact.entrypoint, b""), resource_root
-    )
+    data = files.get(artifact.entrypoint, b"")
+    if resource_root and artifact.entrypoint.lower().endswith((".html", ".htm", ".xhtml")):
+        data = preview_fonts(data, store, artifact_id, artifact.revision, artifact.entrypoint)
+    return preview_document_from_source(artifact, origin, data, resource_root)
 
 
 def preview_document_from_source(
@@ -186,4 +254,4 @@ def preview_document_from_source(
         f'data-artifact-root="{escape(files, quote=True)}" '
         f'data-artifact-format="{format_name}"></script>'
     )
-    return _with_head(source, additions)
+    return with_preview_head(source, additions)

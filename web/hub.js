@@ -385,6 +385,10 @@
     commands.push({separator:true},...creationCommands(key,folder?id:node.parent_id).filter(command=>command.label!=='Import artifact'||folder||!project?.legacy),{separator:true},menuCommand('Move to…','folder',()=>treeAction('move',id)),menuCommand('Move up','up',()=>treeAction('up',id),{keys:'Alt+↑',disabled:index===0}),menuCommand('Move down','down',()=>treeAction('down',id),{keys:'Alt+↓',disabled:index===siblings.length-1}));
     if(node.parent_id)commands.push(menuCommand('Move out','left',()=>treeAction('out',id),{keys:'Alt+←'}));
     if(folder)commands.push({separator:true},menuCommand('Rename','edit',()=>treeAction('rename',id)),menuCommand('Remove folder','trash',()=>treeAction('remove',id),{danger:true}));
+    if(folder || (project && !project.legacy)){
+      commands.push({separator:true},menuCommand('Move to Trash','trash',()=>
+        confirmTrash(node.kind,id,folder?node.title:project.title,tree.content_hash),{danger:true}));
+    }
     showHubMenu(anchor,folder?'Folder actions':'Project actions',commands,point);
   }
   /** Keep navigation, dialogs and copied links bound to the right-clicked artifact. */
@@ -419,6 +423,8 @@
     commands.push(menuCommand(shareFileLabel('Share'),'share',()=>shareArtifact(id,opener)));
     commands.push(menuCommand('Copy link','copy',()=>copyArtifactLink(item)));
     if(!sharedEditor)commands.push({separator:true},menuCommand('Agent context','code',()=>contextDialog({artifactId:id})));
+    if(canManageWorkspace())commands.push({separator:true},menuCommand('Move to Trash','trash',()=>
+      confirmTrash(item.legacy_deck_id?'presentation':'artifact',id,item.title),{danger:true}));
     showHubMenu(anchor,'Artifact actions',commands,point);
   }
   const fileRecords=item => (item.files || []).map(file=>typeof file==='string'?{path:file}:file);
@@ -513,7 +519,7 @@
       const item=state.detail;
       return `<aside class="hub-sidebar" aria-label="Project artifacts">${button('home','Library','grid','class="hub-library-link"')}<label class="hub-project-picker">${icon('project')}<select id="hub-project-picker" aria-label="Choose project">${state.projects.map(project=>`<option value="${escape(project.id)}" ${project.id===item.project_id?'selected':''}>${escape(project.title)}</option>`).join('')}</select></label><nav class="hub-project-artifacts" aria-label="Related artifacts">${state.artifacts.filter(other=>other.project_id===item.project_id).map(other=>`<button type="button" data-artifact="${escape(other.id)}" aria-current="${other.id===item.id}" title="${escape(other.title)}">${icon(kinds[kindOf(other)].icon)}<span>${escape(other.title)}</span>${other.status==='updated'?`<span class="hub-status updated" title="Updated">${icon('updated')}</span>`:''}</button>`).join('')}</nav>${footer}</aside>`;
     }
-    return `<aside class="hub-sidebar" aria-label="Projects"><button type="button" data-project="all" aria-current="${state.project==='all'}">${icon('grid')}<span>All artifacts</span><span class="hub-count">${state.artifacts.length}</span></button><button type="button" data-project="designs" aria-current="${state.project==='designs'}">${icon('palette')}<span>Designs</span><span class="hub-count">${state.designs.length}</span></button><button type="button" data-action="favorite-slides">${icon('favoriteSlides')}<span>Favorite slides</span></button><div class="hub-sidebar-label">Projects${button('project-add','','plus','aria-label="Add project or folder" title="Add project or folder" aria-haspopup="menu"')}</div>${root.ProjectNavigation.markup({tree:state.projectTree,projects:state.projects,selected:state.project,collapsed:collapsedFolders,icon,manage:canManageWorkspace()})}${footer}</aside>`;
+    return `<aside class="hub-sidebar" aria-label="Projects"><button type="button" data-project="all" aria-current="${state.project==='all'}">${icon('grid')}<span>All artifacts</span><span class="hub-count">${state.artifacts.length}</span></button><button type="button" data-project="designs" aria-current="${state.project==='designs'}">${icon('palette')}<span>Designs</span><span class="hub-count">${state.designs.length}</span></button><button type="button" data-action="favorite-slides">${icon('favoriteSlides')}<span>Favorite slides</span></button>${canManageWorkspace()?button('trash','Trash','trash'):''}<div class="hub-sidebar-label">Projects${button('project-add','','plus','aria-label="Add project or folder" title="Add project or folder" aria-haspopup="menu"')}</div>${root.ProjectNavigation.markup({tree:state.projectTree,projects:state.projects,selected:state.project,collapsed:collapsedFolders,icon,manage:canManageWorkspace()})}${footer}</aside>`;
   }
   function filteredArtifacts(){return sortArtifacts(filterArtifacts(state.artifacts,{...state,projectIds:state.project.startsWith('folder:')?root.ProjectNavigation.projectsIn(state.projectTree,state.project.slice(7)):null}),sort);}
   function visibleItems() {
@@ -614,7 +620,7 @@
       const statusId='artifact-status-'+item.id;
       const kind=kinds[kindOf(item)],preview=kindOf(item)==='file'?'':studioPath(item.preview_url || `/api/hub/previews/${encodeURIComponent(item.id)}?v=${encodeURIComponent(item.content_hash || '')}`);
       const safePreview=root.HubCovers.coverURL(preview),fallback=root.HubCovers.coverURL(item.preview_fallback_url);
-      return `<article class="hub-card" draggable="${canManageWorkspace()}" data-drag-artifact="${escape(item.id)}"><button type="button" class="hub-card-open" data-artifact="${escape(item.id)}" aria-describedby="${escape(statusId)}" aria-label="Open ${escape(item.title)}, ${kind.singular}, ${escape(item.project_title || projectTitle(item.project_id))}"><span class="hub-cover"><span class="hub-cover-fallback">${icon(kind.icon)}<span>${kind.singular}</span><small>${escape(item.entrypoint || '')}</small></span>${safePreview?`<img alt="" draggable="false" decoding="async" data-preview-image data-cover-url="${escape(safePreview)}" data-cover-fallback="${escape(fallback)}" data-cover-cached="${item.preview_cached===true}" data-cover-renderer="${item.kind!=='image'}" hidden><span class="hub-cover-status" data-cover-status hidden></span>`:''}</span><span class="hub-card-info"><span class="hub-card-title">${icon(kind.icon)}<span title="${escape(item.title)}">${escape(item.title)}</span></span><span class="hub-card-meta"><span>${escape(item.project_title || projectTitle(item.project_id))}</span>${status(item,statusId)}</span></span></button>${root.FavoriteSlides.button('artifact',item.id,item.title,'','hub-card-star')}${safePreview?`<button type="button" class="hub-cover-retry" data-action="retry-cover" data-cover-retry="${escape(safePreview)}" aria-label="Retry preview for ${escape(item.title)}" title="Retry preview" hidden>${icon('refresh')}</button>`:''}<button type="button" class="hub-card-move" data-move-artifact="${escape(item.id)}" aria-label="Move ${escape(item.title)} to project" title="Move to project">${icon('folder')}</button></article>`;
+      return `<article class="hub-card" draggable="${canManageWorkspace()}" data-drag-artifact="${escape(item.id)}"><button type="button" class="hub-card-open" data-artifact="${escape(item.id)}" aria-describedby="${escape(statusId)}" aria-label="Open ${escape(item.title)}, ${kind.singular}, ${escape(item.project_title || projectTitle(item.project_id))}"><span class="hub-cover"><span class="hub-cover-fallback">${icon(kind.icon)}<span>${kind.singular}</span><small>${escape(item.entrypoint || '')}</small></span>${safePreview?`<img alt="" draggable="false" decoding="async" data-preview-image data-cover-url="${escape(safePreview)}" data-cover-fallback="${escape(fallback)}" data-cover-cached="${item.preview_cached===true}" data-cover-renderer="${item.kind!=='image'}" hidden><span class="hub-cover-status" data-cover-status hidden></span>`:''}</span><span class="hub-card-info"><span class="hub-card-title">${icon(kind.icon)}<span title="${escape(item.title)}">${escape(item.title)}</span></span><span class="hub-card-meta"><span>${escape(item.project_title || projectTitle(item.project_id))}</span>${status(item,statusId)}</span></span></button>${root.FavoriteSlides.button('artifact',item.id,item.title,'','hub-card-star')}${safePreview?`<button type="button" class="hub-cover-retry" data-action="retry-cover" data-cover-retry="${escape(safePreview)}" aria-label="Retry preview for ${escape(item.title)}" title="Retry preview" hidden>${icon('refresh')}</button>`:''}<button type="button" class="hub-card-move" data-action="list-artifact-menu" data-item="${escape(item.id)}" aria-haspopup="menu" aria-label="Actions for ${escape(item.title)}" title="Artifact actions">${icon('more')}</button></article>`;
     };
     if(sort.by!=='type')return items.map(card).join('');
     const groups=Map.groupBy(items,item=>artifactType(item).key);
@@ -995,6 +1001,71 @@
   }
   function home(project='all',push=true) {if(!resetEditor())return;closeTreeMenu();workspacePanels.exitView();void voice.stop();if((project==='designs')!==(state.project==='designs')){state.search='';state.kind='all';}++state.loading;state.designActive=null;state.active=null;state.detail=null;state.project=project;state.newRevision=null;library();if(!sharedEditor&&selectedProject(project))void quickAccess.visit({project_id:project});if(push)updateHistory(null);}
   function modal(title,body,wide=false) {modalEpoch++;closeTreeMenu();void voice.stop();dialog.className=`hub-dialog ${wide?'hub-context-dialog':''}`;dialog.innerHTML=`<header class="hub-dialog-head"><h2 id="hub-dialog-title">${escape(title)}</h2>${button('close-dialog','','close','aria-label="Close dialog" title="Close"')}</header>${body}`;if(!dialog.open)dialog.showModal();voice.refresh();}
+  function trashForm(title,body,submit,onSubmit){
+    modal(title,`<form class="hub-form">${body}
+      <p class="hub-compose-error" role="alert"></p>
+      <div class="hub-form-actions">${button('close-dialog','Cancel','close')}
+      <button type="submit" class="hub-trash-confirm">${submit}</button></div></form>`);
+    const form=dialog.querySelector('form');
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(form.hasAttribute('aria-busy'))return;
+      form.setAttribute('aria-busy','true');
+      const control=form.querySelector('button[type="submit"]');
+      control.disabled=true;
+      try{await onSubmit();}
+      catch(error){form.querySelector('[role="alert"]').textContent=error.message;}
+      finally{control.disabled=false;form.removeAttribute('aria-busy');}
+    };
+    form.querySelector('[data-action="close-dialog"]').focus();
+  }
+  async function changeTrash(action,body,message){
+    // A cover retry for the old library can race the removal and fetch a deleted item.
+    coverLoader.clear();
+    try {
+      await api('/api/hub/trash/'+action,body);
+      await loadRegistry();
+    } catch (error) {
+      coverLoader.mount(doc.getElementById('hub-grid'));
+      throw error;
+    }
+    dialog.close();
+    library();
+    toast(message);
+  }
+  function confirmTrash(kind,id,title,expected_hash=''){
+    const branch=kind==='folder'||kind==='project';
+    const copy=branch?'Its contents will move with it. You can restore them together.':'You can restore it from Trash.';
+    trashForm('Move to Trash?',`<p class="hub-trash-name">${escape(title)}</p><p>${copy}</p>`,
+      'Move to Trash',()=>changeTrash('move',{kind,id,expected_hash},'Moved to Trash.'));
+  }
+  async function showTrash(){
+    const {items,content_hash}=await api('/api/hub/trash');
+    if(!items.length){modal('Trash','<p class="hub-muted">Trash is empty.</p>');return;}
+    const rows=items.map(item=>`<li><div><strong>${escape(item.title)}</strong>
+      <small>${escape(item.kind)}${item.count>1?` · ${item.count-1} inside`:''}</small></div>
+      <button type="button" data-restore-batch="${item.batch}" aria-label="Restore ${escape(item.title)}">${icon('restore')}Restore</button></li>`).join('');
+    modal('Trash',`<ul class="hub-trash-items">${rows}</ul>
+      <p role="alert" class="hub-compose-error"></p>
+      <div class="hub-form-actions"><button type="button" class="hub-trash-confirm" data-empty-trash>Empty Trash…</button></div>`);
+    for(const control of dialog.querySelectorAll('[data-restore-batch]')){
+      control.onclick=async()=>{
+        control.disabled=true;
+        try{await changeTrash('restore',{batch:control.dataset.restoreBatch},'Restored to the library.');}
+        catch(error){control.disabled=false;dialog.querySelector('[role="alert"]').textContent=error.message;}
+      };
+    }
+    dialog.querySelector('[data-empty-trash]').onclick=()=>{
+      const count=items.reduce((sum,item)=>sum+item.count,0);
+      const names=items.map(item=>{
+        const nested=item.children.map(child=>`<li>${escape(child.title)} · ${escape(child.kind)}</li>`).join('');
+        return `<li><strong>${escape(item.title)}</strong> · ${escape(item.kind)}${nested?`<ul>${nested}</ul>`:''}</li>`;
+      }).join('');
+      trashForm('Empty Trash?',`<p>This permanently deletes ${count} ${count===1?'item':'items'} from this workspace, including source files, history and comments. This cannot be undone.</p>
+        <ul class="hub-trash-summary">${names}</ul>`, 'Delete permanently',
+        ()=>changeTrash('empty',{expected_hash:content_hash,confirm:'empty-trash'},'Trash emptied.'));
+    };
+  }
   /** Retain the explicit parent export handoff used by authored dashboards. */
   function exportDialog(file) {
     exportUrl=URL.createObjectURL(new Blob([file.content],{type:file.type}));
@@ -1146,6 +1217,7 @@
     if(!state.active && !state.designActive && doc.getElementById('hub-grid')){const focus=doc.activeElement?.dataset.starId;refreshCards();if(focus)[...doc.querySelectorAll('[data-star-id]')].find(node=>node.dataset.starId===focus)?.focus();}
   });
   async function action(name,node) {
+    if(name==='trash')return showTrash();
     if(name==='favorite-slides')return root.FavoriteSlides.open();
     if(name==='reference-slides'){const id=state.active;return root.FavoriteSlides.open({attach:files=>id===state.active&&addAttachments(files)});}
     if(name==='retry-cover'){coverLoader.retry(node.dataset.coverRetry);return;}

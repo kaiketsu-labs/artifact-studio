@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from artifact_studio import agent_client
 from artifact_studio import app as service
 from artifact_studio.models import AgentContext, ElementTarget, FileInput, Slide, SlidePatch, Source
+from artifact_studio.slide_activity import activity_snapshot, set_activity
 from artifact_studio.storage import ConflictError, Store, digest
 from tests.design_factory import TEMPLATE_ID, make_design
 
@@ -22,6 +23,73 @@ def store(tmp_path: Path) -> Store:
     """Create an isolated local collection from the design example."""
     make_design(tmp_path / TEMPLATE_ID)
     return Store(tmp_path, tmp_path / "review.sqlite3")
+
+
+def test_local_slide_activity_is_explicit_scoped_and_expires(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep simultaneous session markers separate and hide expired or removed slides."""
+    slide = store.read(TEMPLATE_ID).slides[0].id
+    _ = set_activity(store, TEMPLATE_ID, slide, True, "agent-session-one", "Bee")
+    response = set_activity(store, TEMPLATE_ID, slide, True, "agent-session-two", "Fox")
+    assert response["warning"]
+    assert {row.name for row in activity_snapshot(store, TEMPLATE_ID)} == {"Bee", "Fox"}
+    _ = set_activity(store, TEMPLATE_ID, slide, False, "agent-session-one", "Bee")
+    assert [row.name for row in activity_snapshot(store, TEMPLATE_ID)] == ["Fox"]
+    monkeypatch.setattr("artifact_studio.slide_activity.time.time", lambda: 10**12)
+    assert activity_snapshot(store, TEMPLATE_ID) == []
+    with pytest.raises(ValueError):
+        _ = set_activity(store, TEMPLATE_ID, "missing-slide", True, "agent-session", "Bee")
+
+
+def test_local_claims_only_released_feedback_and_finishes_on_save(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Claims are exclusive. Only the matching writer may finish a particular slide."""
+    monkeypatch.setattr(service, "store", store)
+    slide = store.view(TEMPLATE_ID).slides[0]
+    event = int(
+        store.add_feedback(
+            TEMPLATE_ID, slide.id, "Fictional request", slide.content_hash, "request-a"
+        )
+    )
+    _ = service.claim_feedback(TEMPLATE_ID, event, "fictional-session-one", "Bee")
+    with pytest.raises(ConflictError):
+        _ = set_activity(store, TEMPLATE_ID, "", True, "fictional-session-two", "Fox", event=event)
+    client = TestClient(service.app)
+    activity = client.get(f"/api/decks/{TEMPLATE_ID}/activity").json()
+    assert activity[0]["event_id"] == event and "session" not in activity[0]
+    _ = service.revise_slide(
+        TEMPLATE_ID,
+        slide.id,
+        slide.expected_hash,
+        "fictional-noop",
+        SlidePatch(),
+        session_id="fictional-session-one",
+    )
+    assert not activity_snapshot(store, TEMPLATE_ID)[0].done
+    _ = service.revise_slide(
+        TEMPLATE_ID,
+        slide.id,
+        slide.expected_hash,
+        "fictional-save",
+        SlidePatch(title="Updated title"),
+        session_id="fictional-session-one",
+    )
+    assert activity_snapshot(store, TEMPLATE_ID)[0].done
+    assert service.claim_feedback(TEMPLATE_ID, event, "fictional-session-two")["completed"]
+    store.set_mode(TEMPLATE_ID, "batch")
+    hidden = int(
+        store.add_feedback(
+            TEMPLATE_ID,
+            slide.id,
+            "Withheld",
+            store.view(TEMPLATE_ID).slides[0].content_hash,
+            "request-b",
+        )
+    )
+    with pytest.raises(ValueError, match="released"):
+        _ = set_activity(store, TEMPLATE_ID, "", True, "fictional-session-two", "Fox", event=hidden)
 
 
 def test_design_discovery_and_brand_creation(store: Store) -> None:

@@ -744,6 +744,20 @@
                 "title": "Kind",
                 "type": "string"
               },
+              "step": {
+                "anyOf": [
+                  {
+                    "maximum": 50,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Step"
+              },
               "label": {
                 "maxLength": 200,
                 "title": "Label",
@@ -774,6 +788,20 @@
                 "maxLength": 2000,
                 "title": "Selector",
                 "type": "string"
+              },
+              "step": {
+                "anyOf": [
+                  {
+                    "maximum": 50,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Step"
               },
               "label": {
                 "maxLength": 200,
@@ -1204,6 +1232,9 @@
               },
               {
                 "$ref": "#/$defs/ElementGroupTarget"
+              },
+              {
+                "$ref": "#/$defs/StepTarget"
               }
             ]
           },
@@ -1329,6 +1360,63 @@
               "label"
             ],
             "title": "Source",
+            "type": "object"
+          },
+          "StepTarget": {
+            "additionalProperties": false,
+            "description": "A whole-slide comment bound to a specific animation build.",
+            "properties": {
+              "kind": {
+                "const": "slide",
+                "default": "slide",
+                "title": "Kind",
+                "type": "string"
+              },
+              "step": {
+                "maximum": 50,
+                "minimum": 0,
+                "title": "Step",
+                "type": "integer"
+              },
+              "label": {
+                "default": "",
+                "maxLength": 200,
+                "title": "Label",
+                "type": "string"
+              },
+              "x": {
+                "anyOf": [
+                  {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "X"
+              },
+              "y": {
+                "anyOf": [
+                  {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Y"
+              }
+            },
+            "required": [
+              "step"
+            ],
+            "title": "StepTarget",
             "type": "object"
           }
         },
@@ -1661,6 +1749,20 @@
                 "title": "Kind",
                 "type": "string"
               },
+              "step": {
+                "anyOf": [
+                  {
+                    "maximum": 50,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Step"
+              },
               "label": {
                 "maxLength": 200,
                 "title": "Label",
@@ -1691,6 +1793,20 @@
                 "maxLength": 2000,
                 "title": "Selector",
                 "type": "string"
+              },
+              "step": {
+                "anyOf": [
+                  {
+                    "maximum": 50,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Step"
               },
               "label": {
                 "maxLength": 200,
@@ -2053,6 +2169,9 @@
               },
               {
                 "$ref": "#/$defs/ElementGroupTarget"
+              },
+              {
+                "$ref": "#/$defs/StepTarget"
               }
             ]
           },
@@ -2074,6 +2193,63 @@
               "label"
             ],
             "title": "Source",
+            "type": "object"
+          },
+          "StepTarget": {
+            "additionalProperties": false,
+            "description": "A whole-slide comment bound to a specific animation build.",
+            "properties": {
+              "kind": {
+                "const": "slide",
+                "default": "slide",
+                "title": "Kind",
+                "type": "string"
+              },
+              "step": {
+                "maximum": 50,
+                "minimum": 0,
+                "title": "Step",
+                "type": "integer"
+              },
+              "label": {
+                "default": "",
+                "maxLength": 200,
+                "title": "Label",
+                "type": "string"
+              },
+              "x": {
+                "anyOf": [
+                  {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "X"
+              },
+              "y": {
+                "anyOf": [
+                  {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Y"
+              }
+            },
+            "required": [
+              "step"
+            ],
+            "title": "StepTarget",
             "type": "object"
           }
         },
@@ -6185,6 +6361,20 @@
                 "title": "Kind",
                 "type": "string"
               },
+              "step": {
+                "anyOf": [
+                  {
+                    "maximum": 50,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Step"
+              },
               "label": {
                 "maxLength": 200,
                 "title": "Label",
@@ -6215,6 +6405,20 @@
                 "maxLength": 2000,
                 "title": "Selector",
                 "type": "string"
+              },
+              "step": {
+                "anyOf": [
+                  {
+                    "maximum": 50,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Step"
               },
               "label": {
                 "maxLength": 200,
@@ -6637,6 +6841,9 @@
               },
               {
                 "$ref": "#/$defs/ElementGroupTarget"
+              },
+              {
+                "$ref": "#/$defs/StepTarget"
               }
             ]
           },
@@ -6763,6 +6970,63 @@
             ],
             "title": "Source",
             "type": "object"
+          },
+          "StepTarget": {
+            "additionalProperties": false,
+            "description": "A whole-slide comment bound to a specific animation build.",
+            "properties": {
+              "kind": {
+                "const": "slide",
+                "default": "slide",
+                "title": "Kind",
+                "type": "string"
+              },
+              "step": {
+                "maximum": 50,
+                "minimum": 0,
+                "title": "Step",
+                "type": "integer"
+              },
+              "label": {
+                "default": "",
+                "maxLength": 200,
+                "title": "Label",
+                "type": "string"
+              },
+              "x": {
+                "anyOf": [
+                  {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "X"
+              },
+              "y": {
+                "anyOf": [
+                  {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Y"
+              }
+            },
+            "required": [
+              "step"
+            ],
+            "title": "StepTarget",
+            "type": "object"
           }
         },
         "properties": {
@@ -6791,7 +7055,7 @@
     },
     {
       "name": "revise_slide",
-      "description": "Edit a slide; compact receipts retain original hashes/status on exact retries.\ninclude_content=True adds original source and current released discussion. Legacy revisions\nlacking visual receipts require a fresh read and reconciliation. embed_assets=True embeds\nlocal interactive dependencies; send references, not base64 binaries.\n",
+      "description": "Edit a slide; compact receipts retain original hashes/status on exact retries.\ninclude_content=True adds original source and current released discussion. Legacy revisions\nlacking visual receipts require a fresh read and reconciliation. embed_assets=True embeds\nlocal interactive dependencies; send references, not base64 binaries.\nPass your claim or activity session_id to finish that work on a saved revision.\n",
       "input_schema": {
         "$defs": {
           "AgentContext": {
@@ -6973,6 +7237,11 @@
             "default": false,
             "title": "Embed Assets",
             "type": "boolean"
+          },
+          "session_id": {
+            "default": "",
+            "title": "Session Id",
+            "type": "string"
           }
         },
         "required": [
@@ -7065,6 +7334,20 @@
                 "title": "Kind",
                 "type": "string"
               },
+              "step": {
+                "anyOf": [
+                  {
+                    "maximum": 50,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Step"
+              },
               "label": {
                 "maxLength": 200,
                 "title": "Label",
@@ -7095,6 +7378,20 @@
                 "maxLength": 2000,
                 "title": "Selector",
                 "type": "string"
+              },
+              "step": {
+                "anyOf": [
+                  {
+                    "maximum": 50,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Step"
               },
               "label": {
                 "maxLength": 200,
@@ -7517,6 +7814,9 @@
               },
               {
                 "$ref": "#/$defs/ElementGroupTarget"
+              },
+              {
+                "$ref": "#/$defs/StepTarget"
               }
             ]
           },
@@ -7643,6 +7943,63 @@
             ],
             "title": "Source",
             "type": "object"
+          },
+          "StepTarget": {
+            "additionalProperties": false,
+            "description": "A whole-slide comment bound to a specific animation build.",
+            "properties": {
+              "kind": {
+                "const": "slide",
+                "default": "slide",
+                "title": "Kind",
+                "type": "string"
+              },
+              "step": {
+                "maximum": 50,
+                "minimum": 0,
+                "title": "Step",
+                "type": "integer"
+              },
+              "label": {
+                "default": "",
+                "maxLength": 200,
+                "title": "Label",
+                "type": "string"
+              },
+              "x": {
+                "anyOf": [
+                  {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "X"
+              },
+              "y": {
+                "anyOf": [
+                  {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Y"
+              }
+            },
+            "required": [
+              "step"
+            ],
+            "title": "StepTarget",
+            "type": "object"
           }
         },
         "properties": {
@@ -7662,6 +8019,94 @@
           "result"
         ],
         "title": "revise_slideOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "read_only_hint": false,
+        "destructive_hint": false
+      }
+    },
+    {
+      "name": "set_slide_activity",
+      "description": "Show slide work for 90 seconds. Refresh while editing and clear on release.\n\nUse the same session_id with claim_feedback and revise_slide.\n",
+      "input_schema": {
+        "properties": {
+          "deck_id": {
+            "title": "Deck Id",
+            "type": "string"
+          },
+          "slide_id": {
+            "title": "Slide Id",
+            "type": "string"
+          },
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "session_id": {
+            "default": "",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "agent_name": {
+            "default": "Agent",
+            "title": "Agent Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deck_id",
+          "slide_id",
+          "active"
+        ],
+        "title": "set_slide_activityArguments",
+        "type": "object"
+      },
+      "output_schema": {
+        "additionalProperties": true,
+        "title": "set_slide_activityDictOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "read_only_hint": false,
+        "destructive_hint": false
+      }
+    },
+    {
+      "name": "claim_feedback",
+      "description": "Claim a released slide comment for ten minutes. Pass the session_id to revise_slide.\n\nRenew by repeating this call. Clear abandoned work with set_slide_activity(active=False).\n",
+      "input_schema": {
+        "properties": {
+          "deck_id": {
+            "title": "Deck Id",
+            "type": "string"
+          },
+          "event_id": {
+            "exclusiveMinimum": 0,
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "agent_name": {
+            "default": "Agent",
+            "title": "Agent Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deck_id",
+          "event_id",
+          "session_id"
+        ],
+        "title": "claim_feedbackArguments",
+        "type": "object"
+      },
+      "output_schema": {
+        "additionalProperties": true,
+        "title": "claim_feedbackDictOutput",
         "type": "object"
       },
       "annotations": {
@@ -7862,6 +8307,20 @@
                 "title": "Kind",
                 "type": "string"
               },
+              "step": {
+                "anyOf": [
+                  {
+                    "maximum": 50,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Step"
+              },
               "label": {
                 "maxLength": 200,
                 "title": "Label",
@@ -7892,6 +8351,20 @@
                 "maxLength": 2000,
                 "title": "Selector",
                 "type": "string"
+              },
+              "step": {
+                "anyOf": [
+                  {
+                    "maximum": 50,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Step"
               },
               "label": {
                 "maxLength": 200,
@@ -8254,8 +8727,68 @@
               },
               {
                 "$ref": "#/$defs/ElementGroupTarget"
+              },
+              {
+                "$ref": "#/$defs/StepTarget"
               }
             ]
+          },
+          "StepTarget": {
+            "additionalProperties": false,
+            "description": "A whole-slide comment bound to a specific animation build.",
+            "properties": {
+              "kind": {
+                "const": "slide",
+                "default": "slide",
+                "title": "Kind",
+                "type": "string"
+              },
+              "step": {
+                "maximum": 50,
+                "minimum": 0,
+                "title": "Step",
+                "type": "integer"
+              },
+              "label": {
+                "default": "",
+                "maxLength": 200,
+                "title": "Label",
+                "type": "string"
+              },
+              "x": {
+                "anyOf": [
+                  {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "X"
+              },
+              "y": {
+                "anyOf": [
+                  {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Y"
+              }
+            },
+            "required": [
+              "step"
+            ],
+            "title": "StepTarget",
+            "type": "object"
           }
         },
         "additionalProperties": false,

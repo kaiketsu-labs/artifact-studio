@@ -18,11 +18,11 @@ from tests.integration.multiplayer_fixture import (
     routed_multiplayer_context,
     running_multiplayer_app,
 )
-from tests.test_multiplayer_server import accept, grant, human
+from tests.test_multiplayer_server import accept, grant, human, preview_headers
 from tests.test_multiplayer_simulation import Peer
 
 
-def preview_file(client: httpx.Client, artifact: str, revision: int) -> str:
+def preview_file(client: httpx.Client, artifact: str, revision: int) -> tuple[str, dict[str, str]]:
     """Return the preview file path for a fixture's current source."""
     response = client.get(
         f"/api/workspaces/default/artifacts/{artifact}/preview",
@@ -32,7 +32,9 @@ def preview_file(client: httpx.Client, artifact: str, revision: int) -> str:
     match = re.search(r'https://preview\.example\.test/_preview/[^/"\s]+', response.text)
     assert match, response.text
     root = urlsplit(match.group()).path
-    return f"{root}/api/artifacts/{artifact}/revisions/{revision}/files/source.md"
+    return f"{root}/api/artifacts/{artifact}/revisions/{revision}/files/source.md", preview_headers(
+        client, response.text
+    )
 
 
 def test_project_revoke_recalculates_existing_agent_and_preview_access(tmp_path: Path) -> None:
@@ -83,10 +85,10 @@ def test_project_revoke_recalculates_existing_agent_and_preview_access(tmp_path:
                 "request_id": "authorized-project-edit",
             }
             peer.value("revise_artifact", **edit)
-            artifact_preview = preview_file(editor, app.artifact_id, 2)
-            sibling_preview = preview_file(editor, app.sibling_id, 1)
-            assert preview.get(artifact_preview).text == "Authorized edit"
-            assert preview.get(sibling_preview).is_success
+            artifact_preview, artifact_headers = preview_file(editor, app.artifact_id, 2)
+            sibling_preview, sibling_headers = preview_file(editor, app.sibling_id, 1)
+            assert preview.get(artifact_preview, headers=artifact_headers).text == "Authorized edit"
+            assert preview.get(sibling_preview, headers=sibling_headers).is_success
 
             revoked = owner.post(f"{access}/{grant_id}/revoke", json=project)
             assert revoked.is_success, revoked.text
@@ -97,8 +99,8 @@ def test_project_revoke_recalculates_existing_agent_and_preview_access(tmp_path:
             assert remaining.json()["access"]["role"] == "view"
             assert editor.get(f"{artifacts}/{app.sibling_id}/state").status_code == 404
             assert other_editor.get(f"{artifacts}/{app.sibling_id}/state").is_success
-            assert preview.get(artifact_preview).text == "Authorized edit"
-            assert preview.get(sibling_preview).status_code == 404
+            assert preview.get(artifact_preview, headers=artifact_headers).text == "Authorized edit"
+            assert preview.get(sibling_preview, headers=sibling_headers).status_code == 404
             assert peer.call("list_artifacts").is_error
             assert not peer.call("get_artifact", artifact_id=app.artifact_id).is_error
             assert peer.call("get_artifact", artifact_id=app.sibling_id).is_error
