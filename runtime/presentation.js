@@ -474,9 +474,15 @@
 
   if(direct)document.body.classList.add(isAudience?'audience-only':'single-screen');
   $('presenter-view').innerHTML=`
-    <header class="presenter-top"><button id="end-presentation">End</button><span id="display-status" role="status" hidden></span><div class="display-tools"><select id="screen-choice" aria-label="Audience display" hidden></select><button id="open-audience">Open audience window</button><button id="swap-displays" hidden></button></div><button id="presenter-fullscreen"></button></header><div id="slide-announcement" class="presenter-announcement" aria-live="polite" aria-atomic="true"></div>
+    <header class="presenter-top"><button id="end-presentation">End</button><span id="display-status" role="status" hidden></span><label class="presenter-layout-picker">Layout
+      <select id="presenter-layout" aria-label="Presenter layout">
+        <option value="classic">Classic</option>
+        <option value="notes">Large notes</option>
+        <option value="split">Side by side</option>
+      </select>
+    </label><div class="display-tools"><select id="screen-choice" aria-label="Audience display" hidden></select><button id="open-audience">Open audience window</button><button id="swap-displays" hidden></button></div><button id="presenter-fullscreen"></button></header><div id="slide-announcement" class="presenter-announcement" aria-live="polite" aria-atomic="true"></div>
     <div class="presenter-workspace"><section class="presenter-main"><div class="presenter-time"><div class="timer-controls"><time id="elapsed">00:00</time><button id="pause-timer"></button><button id="reset-timer"></button></div><time id="wall-clock"></time></div><div class="stage-slot" id="presenter-current"></div><footer class="presenter-nav"><div><button id="laser-button"></button><button id="blackout-button"></button><button id="audience-view-button"></button></div><div><button id="presenter-previous"></button><span id="presenter-counter"></span><button id="presenter-next-button"></button></div></footer></section>
-    <section class="presenter-side"><h2>Next slide</h2><div class="stage-slot" id="presenter-next"></div><div class="presenter-notes-heading"><h2>Notes</h2><span id="presenter-note-status" role="status"></span><button id="save-presenter-notes"></button></div><textarea id="presenter-notes" aria-label="Speaker notes" placeholder="Add context you want to mention…"></textarea><div class="note-size-controls"><button id="notes-smaller"></button><button id="notes-larger"></button></div></section></div>
+    <section class="presenter-side"><h2>Next slide</h2><div class="stage-slot" id="presenter-next"></div><div class="presenter-notes-pane"><div class="presenter-notes-heading"><h2>Notes</h2><span id="presenter-note-status" role="status"></span><button id="save-presenter-notes"></button></div><textarea id="presenter-notes" aria-label="Speaker notes" placeholder="Add context you want to mention…"></textarea><div class="note-size-controls"><button id="notes-smaller"></button><button id="notes-larger"></button></div></div></section></div>
     <nav id="presenter-filmstrip" class="presenter-filmstrip" aria-label="All slides"></nav>`;
   const controls=document.createElement('div');controls.className='single-controls';controls.innerHTML='<button id="single-previous"></button><span id="single-counter"></span><button id="single-next"></button><button id="all-slides-button"></button><button id="single-blackout"></button><button id="show-presenter"></button><button id="single-fullscreen"></button><button id="exit-slideshow"></button>';document.body.append(controls);
   const motionButton=document.createElement('button');motionButton.id='motion-setting';motionButton.type='button';motionButton.hidden=true;document.body.append(motionButton);
@@ -528,6 +534,23 @@
     else if(draft.version===undefined&&draft.expected===slide.notes)draft.version=String(slide.notes_revision??0);
   }
   if(noteDrafts.size)setTimeout(()=>{for(const id of noteDrafts.keys())void saveNotes(id);},0);
+  const presenterLayout=$('presenter-layout');
+  function selectLayout(layout){
+    presenterLayout.value=layout;
+    $('presenter-view').dataset.layout=layout;
+    for(const slot of [$('presenter-current'),$('presenter-next')])fitCanvas(slot);
+  }
+  presenterLayout.addEventListener('change',()=>selectLayout(presenterLayout.value));
+  presenterLayout.addEventListener('keydown',event=>{
+    if(event.altKey||event.metaKey||event.ctrlKey||event.shiftKey)return;
+    const index=presenterLayout.selectedIndex;
+    const last=presenterLayout.options.length-1;
+    const next={ArrowDown:Math.min(last,index+1),ArrowUp:Math.max(0,index-1),Home:0,End:last}[event.key];
+    if(!Number.isInteger(next))return;
+    event.preventDefault();
+    selectLayout(presenterLayout.options[next].value);
+  });
+  selectLayout('classic');
   let noteFont=22;
 
   /** Keep unfinished notes attached to their original slide and concurrency baseline. */
@@ -773,7 +796,7 @@
     if(embedded){hostMessage('end');return;}
     await leaveFullscreen();
     if(workspaceDeck){location.replace(`${workspacePrefix}/?deck=${encodeURIComponent(workspaceDeck)}#${encodeURIComponent(deck.slides[current].id)}`);return;}
-    mode='preview';blackout=false;emptyShow=false;setMotionOverride(query.get('motion')==='1');render();ending=false;
+    selectLayout('classic');mode='preview';blackout=false;emptyShow=false;setMotionOverride(query.get('motion')==='1');render();ending=false;
   }
   function screenKey(screen){return `${screen.left},${screen.top},${screen.width},${screen.height}`;}
   function updateScreens(){

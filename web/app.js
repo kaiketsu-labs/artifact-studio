@@ -17,6 +17,34 @@
   const collaborationChat=nativeChat?scopedChat:null;
   let conversation=null,conversationDeck='',conversationRead=0,conversationChannel='shared',unreadMentions=[];
   let legacyWorkflow=null;
+  const listener=window.StudioChatTimeline.listenerStatus();
+  let listenerUnverified=false;
+  function showListener(){
+    if(!deck)return;
+    const state=collaborationChat?conversationWorkflow():deck.workflow;
+    const valid=!collaborationChat || (conversation && conversationDeck===deck.id);
+    const name=({codex:'Codex','claude-code':'Claude Code'})[state?.review_harness]||'Agent';
+    const status=$('chat-agent-status');
+    const connected=state?.agent_waiting===true;
+    const title=connected?name+' connected'+(state.review_session?' · session '+state.review_session.slice(0,8):''):'Agent unavailable';
+    if(status.dataset.harness!==(state?.review_harness||'')||!status.querySelector('.listener-label')){
+      status.dataset.harness=state?.review_harness||'';
+      status.innerHTML='<span class="listener-label" aria-hidden="true"></span>'+(brand(state?.review_harness)||svg('robot'))+'<span class="chat-agent-dot" aria-hidden="true"></span><span id="chat-agent-status-detail" class="sr-only"></span>';
+    }
+    status.title=title;
+    status.setAttribute('aria-label','Agent connection status: '+title);
+    const detail=$('chat-agent-status-detail');
+    if(detail.textContent!==title)detail.textContent=title;
+    listener.draw({status,list:$('feedback-list'),name,
+      context:[studioHome,collaborationChat?conversation?.person:'local','deck',deck.id],
+      privateChat:valid&&(!collaborationChat||conversationChannel==='private'),
+      listening:valid&&!listenerUnverified?state?.agent_waiting:null});
+  }
+  function uncertainListener(id){
+    if(deck?.id!==id)return;
+    listenerUnverified=true;
+    showListener();
+  }
   const seenChat=new Map();
   const commentAllowed=()=>!nativeChat||conversation?.access?.role==='comment'||conversation?.access?.role==='edit';
   const ownChatAgent=()=>{
@@ -431,6 +459,7 @@
       result.messages.unshift(...conversation.messages.filter(message=>!ids.has(message.id)&&message.cursor<result.messages[0]?.cursor));
     }
     conversation=result;conversationDeck=id;unreadMentions=result.mentions;
+    if(collaborationChat)listenerUnverified=false;
     deckPresence.setAgents(id,result.agents);
     void structureReview.sync(id,result.access.role==='edit');
     if(!seenChat.has(id)){
@@ -611,6 +640,8 @@
       renderRail();renderChangeStatus();
     }catch(error){toast(error.message,true);}
   }
+  window.addEventListener('offline',()=>{if(deck)uncertainListener(deck.id);});
+  window.addEventListener('online',()=>{if(deck)void refresh();});
   const updates=window.SlideUpdates.create({refresh,workflow:refreshWorkflow,checkChat:collaborationChat?checkActiveChat:null,...(sharedEditor?{createSource:null}:{}),onError:error=>{if(sharedEditor&&error.status===404){location.replace(studioHome);return;}toast(error.message,true);}});
   function watchDeck(id){updates.watch(id);deckPresence.select(id,id?selectedId:null);if(!sharedEditor&&recentDeck!==id){recentDeck=id;void quickAccess.visit({artifact_id:id});}}
   /** Refresh time-limited agent availability without reloading slides or discussion history. */
@@ -620,6 +651,7 @@
     if(collaborationChat){await refreshConversation(id);return;}
     const snapshot=deck,baseline=deck.workflow,state=await api(`/api/decks/${encodeURIComponent(id)}/workflow`);
     if(deck!==snapshot||deck.workflow!==baseline)return;
+    listenerUnverified=false;
     deck.workflow=state;if(pendingDeck?.id===id)pendingDeck.workflow=state;
     renderWorkflow();renderStart();
     if(window.StudioInvitation?.available)await refreshConversation(id);
@@ -882,11 +914,7 @@
       renderChatTabs();
     }
     $('end-review').hidden=!state.review_connected;
-    const agentStatus=$('chat-agent-status'),connected=!!state.agent_waiting;
-    const agentName=({codex:'Codex','claude-code':'Claude Code'})[state.review_harness]||'Agent';
-    agentStatus.innerHTML=(brand(state.review_harness)||svg('robot'))+'<span class="chat-agent-dot '+(connected?'is-connected':'')+'" aria-hidden="true"></span><span id="chat-agent-status-detail" class="sr-only">'+escape(connected?agentName+' connected'+(state.review_session?' · session '+state.review_session.slice(0,8):''):'Agent unavailable')+'</span>';
-    agentStatus.title=connected?agentName+' connected'+(state.review_session?' · session '+state.review_session.slice(0,8):''):'Agent unavailable';
-    agentStatus.setAttribute('aria-label','Agent connection status: '+agentStatus.title);
+    showListener();
     iconButton($('send-feedback'),'up','Send feedback',false);$('send-feedback').innerHTML=upwardArrow;$('send-feedback').title+=' (Enter · Shift+Enter for a new line)';
     slideQuestions.updateDelivery($('feedback-list'));
   }
@@ -1026,6 +1054,7 @@
     list.innerHTML=window.StudioChatTimeline.render(comments,comment=>comment.created_at,comment=>comment.question&&comment.author==='agent'?slideQuestions.render(comment,comments,deck.id,item.id,item.content_hash):`<article class="comment ${comment.author}${comment.mentioned?' mentioned':''}${comment.agentRequest?' is-agent-request':''}" data-comment-id="${comment.event_id}"${comment.collaborator?' data-collaborator':''}><div class="comment-header">${chatAvatar(comment.author,!!comment.reply_to,comment.name)}${comment.agentRequest?nativeConversation.agentBadge(comment.agentRecipient,escape):''}${comment.scoped&&!nativeChat?'<small class="shared-message-label">Shared</small>':''}<time>${escape(new Date(comment.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}))}</time></div>${comment.target?`<button type="button" class="comment-target" data-event="${comment.event_id}" title="${escape(comment.target.quote||'')}">↖ ${escape(targetLabel(comment.target))}</button>`:''}<div class="chat-markdown">${window.SlideChatMarkdown.render(comment.author==='user'&&comment.target?(window.MultiElementEdits.readableMessage(comment.message)||comment.message):comment.message)}${comment.edit_summary?.length?`<p class="chat-edit-summary">${escape(comment.edit_summary.join('\n'))}</p>`:window.ElementProperties.summary(comment.edit_intent).map(value=>`<span class="element-edit-summary">${escape(value)}</span>`).join('')}${comment.original_request?`<details class="chat-edit-details"><summary>Exact request</summary><pre>${escape(comment.original_request)}</pre></details>`:''}</div>${slideDesignOptions?.card(comment)||''}${elementAlternatives?.card(comment)||''}${comment.element_option_id?`<span class="comment-design-context">Option · ${escape(comment.element_option_name||'Saved alternative')}</span>`:''}${comment.design_option_id?`<span class="comment-design-context">Design · ${escape(comment.design_option_name||'Saved alternative')}</span>`:''}${chatComposer.sentFiles(comment)}${!comment.released?'<span class="comment-pending">Not sent</span>':''}${comment.scope!=='presentation'&&!comment.design_option_id&&!comment.design_set_id&&!comment.element_option_id&&!comment.element_set_id&&((comment.scoped&&comment.target&&!comment.content_hash)||(comment.content_hash&&comment.content_hash!==item.content_hash))?`<span class="old-version">${comment.scoped&&comment.target&&!comment.content_hash?'Original version unavailable':'Earlier version'}</span>`:''}</article>`,day=>`<p class="chat-day">${escape(day)}</p>`).join('');
     chatThreads.mount(list,comments,{context,focus:threadFocus,...threadReplyOptions(item)});
     deckPresence.renderComments();
+    showListener();
     slideQuestions.mount(list,comments,deck.id,item.id);slideDesignOptions?.mountCards();elementAlternatives?.mountCards();
     if(changedContext&&pendingQuestions){list.querySelector('[data-question-state="open"]')?.scrollIntoView({block:'nearest'});}else if(changedContext||atEnd)list.scrollTop=list.scrollHeight;
     slideQuestions.restoreFocus(list,focused);
@@ -1251,6 +1280,7 @@
     }
     refreshQueued=false;
     isLoading=true;
+    const refreshingId=deck.id;
     try{
       const current=deck,deckId=current.id,epoch=orderEpoch,notesRevision=noteAutosave.revision;
       const result=await readDeck(deckId,deckValidator);
@@ -1261,6 +1291,10 @@
       else if(window.StudioInvitation?.available)await refreshConversation(deckId);
       if(deck!==current||switchingDeck||presentationActions.isBusy())return;
       if(notesRevision!==noteAutosave.revision||epoch!==orderEpoch){refreshQueued=true;return;}
+      if(!collaborationChat){
+        listenerUnverified=false;
+        if(!result.snapshot)showListener();
+      }
       const snapshot=result.snapshot||pendingDeck;
       if(!snapshot)return;
       if(nativeChat&&!sharedEditor&&result.snapshot)legacyWorkflow=snapshot.workflow;
@@ -1280,7 +1314,7 @@
       retainDraft();deck=snapshot;pendingDeck=null;$('update-banner').hidden=true;
       if(!deck.slides.some(item=>item.id===selectedId))selectedId=deck.slides[0].id;
       renderRail();render();
-    }catch(error){if(sharedEditor&&error.status===404){location.replace(studioHome);return;}toast(error.message,true);}
+    }catch(error){uncertainListener(refreshingId);if(sharedEditor&&error.status===404){location.replace(studioHome);return;}toast(error.message,true);}
     finally{isLoading=false;if(refreshQueued){refreshQueued=false;void refresh();}}
   }
   /** Keep save acknowledgements and unsent text separate, including across slide switches. */
@@ -1380,7 +1414,7 @@
     const prompt=`Set up automatic Artifact Studio feedback. Call get_working_context(${target}${deck?', include_discovery=False':''}) and get_authoring_guide(topic="live_review"). Use app_path and the actual MCP server name with artifact_studio.hook_client configure in your working project. Preserve settings and follow native hook trust/reload requirements. ${connect} Compare review_session with this host session before claiming connection. ${deck?`Read get_presentation_outline(${target}, include_context=True), the returned full brief and read_feedback(${target}). Inspect relevant brief_files attachments and design-reference sources with file tools; report inaccessible or missing sources and use ask_slide_question for missing slide context.`:'Read read_design_requests().'} Keep review open, preserve my notes, address released feedback and visually check changes. Workspace: ${location.origin}/${deck?`?deck=${encodeURIComponent(deck.id)}`:''} MCP: ${location.origin}/mcp`;
     try{await navigator.clipboard.writeText(prompt);toast('Setup prompt copied.');}catch{toast('Copy is unavailable.',true);}
   });
-  $('end-review').addEventListener('click',async()=>{if(!deck)return;const selected=deck.id;$('end-review').disabled=true;try{const state=await api(`/api/decks/${selected}/review/disconnect`,{});if(deck?.id===selected){deck.workflow=state;renderWorkflow();}toast('Review ended.');}catch(error){toast(error.message,true);}finally{$('end-review').disabled=false;}});
+  $('end-review').addEventListener('click',async()=>{if(!deck)return;const selected=deck.id;$('end-review').disabled=true;try{const state=await api(`/api/decks/${selected}/review/disconnect`,{});if(deck?.id===selected){listenerUnverified=false;deck.workflow=state;if(pendingDeck?.id===selected)pendingDeck.workflow=state;renderWorkflow();}toast('Review ended.');}catch(error){toast(error.message,true);}finally{$('end-review').disabled=false;}});
   $('slides').addEventListener('click',event=>{const visibility=event.target.closest('[data-visibility-id]');if(visibility)void setHidden(visibility.dataset.visibilityId);});
   $('prev-slide').addEventListener('click',()=>choose(deck.slides[Math.max(0,deck.slides.findIndex(item=>item.id===selectedId)-1)].id));$('next-slide').addEventListener('click',()=>choose(deck.slides[Math.min(deck.slides.length-1,deck.slides.findIndex(item=>item.id===selectedId)+1)].id));
   $('clear-target').addEventListener('click',()=>currentTarget?.kind==='slide'?animationPreview.seek(null):selectElement(null));$('select-parent').addEventListener('click',()=>selectElement(selectedElement?.parentElement));
@@ -1593,7 +1627,7 @@
   function clearHistoryForDeck(nextId){if((deck?.id||null)!==nextId){slideOrder.resetHistory();slideActions.clearUndo();}}
   function renderEmpty(){$('static-fallback-warning').hidden=true;deliveryReview.sync(null);presentationWarmup.update(null);void structureReview.sync(null,false);deckValidator=null;conversation=null;conversationDeck='';conversationRead++;legacyWorkflow=null;$('chat-tabs').hidden=true;$('chat-ask-agent').hidden=true;nativeConversation.setAgentToggle($('chat-ask-agent'),false,null);$('send-legacy-batch').hidden=true;unreadMentions=[];$('unread-mentions').hidden=true;slideDesignOptions?.reset();elementAlternatives?.reset();clearHistoryForDeck(null);void voice?.stop();sorter.reset();cancelMainPreview();previewLoader.cancel($('preview'));clearTimeout(previewStatusTimer);$('preview-status').hidden=true;animationPreview.reset();elementEditor.select(null);watchDeck(null);document.querySelector('.preview-wrap').classList.remove('has-unseen-changes');$('deck-picker').selectedIndex=-1;deck=null;selectedId=null;pendingDeck=null;currentTarget=null;selectedElement=null;selectedElements=[];$('group-selection-boxes').replaceChildren();$('selection-box').hidden=true;$('target-members').replaceChildren();$('target-members').hidden=true;$('voice-feedback-segments').replaceChildren();delete $('voice-feedback-segments').dataset.signature;$('voice-feedback-segments').hidden=true;hoverElement=null;previewKey='';railSignature='';railPreviews.reset();noteBaseline='';document.querySelector('.workspace').classList.add('is-empty');$('slides').replaceChildren();slideSections.sync(null);$('chat-question-status').hidden=true;$('progress-text').replaceChildren();$('progress-text').removeAttribute('aria-label');$('progress-text').removeAttribute('title');$('progress-bar').style.width='0%';$('preview').onload=null;$('preview').dataset.loadToken='';$('preview').srcdoc='';$('notes').value='';$('notes').disabled=true;$('feedback-text').value='';$('update-banner').hidden=true;$('slide-title').textContent=$('deck-picker').options.length?'Choose a presentation':'No presentations';$('slide-eyebrow').textContent=$('deck-picker').options.length?'':'Create a presentation to begin.';$('present-link').removeAttribute('href');$('present-link').setAttribute('aria-disabled','true');$('present-link').tabIndex=-1;for(const id of ['approve-button','prev-slide','next-slide'])$(id).disabled=true;slideActions.update();updateComposer();document.title='Artifact Studio';if(!openingFromLibrary)history.replaceState(null,'',studioHome);}
   /** Rebuild the selector while keeping a requested or still-visible presentation selected. */
-  async function start(preferred=null,{acknowledge=true}={}){if(slideActions.isBusy()||slideSections?.isBusy()||slideDesignOptions?.isBusy()||elementAlternatives?.isBusy())throw new Error('Wait for the slide action to finish.');if(!await finishEdits())throw new Error('Finish or cancel the text edit.');await voice?.stop();retainDraft();if(deck)void noteAutosave.flushAll(deck.id+'/');switchingDeck=true;updateComposer();try{deploymentMode=(await window.ArtifactSession.get()).mode;const items=await api('/api/decks');$('deck-picker').innerHTML=items.map(item=>`<option value="${escape(item.id)}">${escape(item.title)}</option>`).join('');if(!deck)$('deck-picker').selectedIndex=-1;if(openingFromLibrary&&!preferred){renderEmpty();return;}const requested=preferred||deck?.id||new URLSearchParams(location.search).get('deck');if(sharedEditor&&requested&&!items.some(item=>item.id===requested)){location.replace(studioHome);return;}if(!items.length){renderEmpty();return;}const id=items.some(item=>item.id===requested)?requested:items[0].id;let loaded,notesRevision;do{notesRevision=noteAutosave.revision;loaded=await readDeck(id);}while(notesRevision!==noteAutosave.revision);if(!loaded.snapshot)throw new Error('Presentation unavailable.');deckValidator=loaded.validator;$('deck-picker').value=id;clearHistoryForDeck(id);deck=loaded.snapshot;void structureReview.sync(null,false);legacyWorkflow=nativeChat&&!sharedEditor?deck.workflow:null;conversation=null;conversationDeck='';conversationChannel='shared';unreadMentions=[];$('unread-mentions').hidden=true;selectedId=deck.slides.some(item=>item.id===decodeURIComponent(location.hash.slice(1)))?decodeURIComponent(location.hash.slice(1)):deck.slides[0].id;pendingDeck=null;$('update-banner').hidden=true;renderRail();render();for(const item of deck.slides){const name=`${deck.id}/${item.id}`,draft=drafts.get(name);if(draft?.notes!==undefined&&!noteAutosave.state(name))noteAutosave.observe(name,item.notes,draft,item.notes_revision);}if(collaborationChat||window.StudioInvitation?.available)void refreshConversation(id).catch(()=>{});if(acknowledge&&!sorter.isOpen())void markOpened();}finally{switchingDeck=false;updateComposer();syncPresentationLink();}}
+  async function start(preferred=null,{acknowledge=true}={}){if(slideActions.isBusy()||slideSections?.isBusy()||slideDesignOptions?.isBusy()||elementAlternatives?.isBusy())throw new Error('Wait for the slide action to finish.');if(!await finishEdits())throw new Error('Finish or cancel the text edit.');await voice?.stop();retainDraft();if(deck)void noteAutosave.flushAll(deck.id+'/');switchingDeck=true;updateComposer();try{deploymentMode=(await window.ArtifactSession.get()).mode;const items=await api('/api/decks');$('deck-picker').innerHTML=items.map(item=>`<option value="${escape(item.id)}">${escape(item.title)}</option>`).join('');if(!deck)$('deck-picker').selectedIndex=-1;if(openingFromLibrary&&!preferred){renderEmpty();return;}const requested=preferred||deck?.id||new URLSearchParams(location.search).get('deck');if(sharedEditor&&requested&&!items.some(item=>item.id===requested)){location.replace(studioHome);return;}if(!items.length){renderEmpty();return;}const id=items.some(item=>item.id===requested)?requested:items[0].id;let loaded,notesRevision;do{notesRevision=noteAutosave.revision;loaded=await readDeck(id);}while(notesRevision!==noteAutosave.revision);if(!loaded.snapshot)throw new Error('Presentation unavailable.');deckValidator=loaded.validator;$('deck-picker').value=id;clearHistoryForDeck(id);deck=loaded.snapshot;listenerUnverified=false;void structureReview.sync(null,false);legacyWorkflow=nativeChat&&!sharedEditor?deck.workflow:null;conversation=null;conversationDeck='';conversationChannel='shared';unreadMentions=[];$('unread-mentions').hidden=true;selectedId=deck.slides.some(item=>item.id===decodeURIComponent(location.hash.slice(1)))?decodeURIComponent(location.hash.slice(1)):deck.slides[0].id;pendingDeck=null;$('update-banner').hidden=true;renderRail();render();for(const item of deck.slides){const name=`${deck.id}/${item.id}`,draft=drafts.get(name);if(draft?.notes!==undefined&&!noteAutosave.state(name))noteAutosave.observe(name,item.notes,draft,item.notes_revision);}if(collaborationChat||window.StudioInvitation?.available)void refreshConversation(id).catch(()=>{});if(acknowledge&&!sorter.isOpen())void markOpened();}finally{switchingDeck=false;updateComposer();syncPresentationLink();}}
   const presentationActions=window.SlidePresentations.init({api,toast,escape,currentDeck:()=>deck,retainDraft,reload:start,forget:id=>{$('deck-picker').querySelector(`option[value="${CSS.escape(id)}"]`)?.remove();if(deck?.id===id)renderEmpty();},recover:item=>{if(![...$('deck-picker').options].some(option=>option.value===item.id))$('deck-picker').add(new Option(item.title,item.id));if(!deck)renderEmpty();}});
   deckPicker=window.SlideDeckPicker.create({select:$('deck-picker'),button:$('deck-switcher'),panel:$('deck-menu'),list:$('deck-menu-options'),createButton:$('new-presentation-option'),onCreate:()=>$('new-button').click(),onOpen:()=>animationPreview.stop(),blocked:()=>feedbackSending||switchingDeck||visibilityBusy||slideActions.isBusy()||presentationActions.isBusy()});
   libraryControls=window.SlideLibraries.init({api,toast,escape,currentDeck:()=>deck,beforeSaveWorkspace:async()=>{if(!await finishEdits())return false;retainDraft();if(!await noteAutosave.flushAll(deck?deck.id+'/':''))throw new Error('Save pending notes before creating a workspace archive.');return true;},onNotesError:async()=>{

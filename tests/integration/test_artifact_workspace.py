@@ -79,7 +79,7 @@ def test_artifact_live_connection_preserves_draft_when_review_ends(
     page.emulate_media(color_scheme=theme)
     page.goto(f"{live_app.url}/?artifact={item.id}")
     status = page.locator("#hub-agent-status")
-    expect(status).to_have_text("Codex connected · session browser-")
+    expect(status.locator(".listener-label")).to_have_text("Listening")
     expect(status).to_have_accessible_name(
         "Agent connection status: Codex connected · session browser-"
     )
@@ -100,13 +100,14 @@ def test_artifact_live_connection_preserves_draft_when_review_ends(
     _ = page.screenshot(path=str(artifacts / "artifact-live-connected.png"), full_page=True)
     feedback.fill("Keep my unsent draft")
     page.get_by_role("button", name="End review", exact=True).click()
-    expect(status).to_have_text("Agent unavailable")
+    expect(status.locator(".listener-label")).to_have_text("Not listening")
+    expect(page.locator("#hub-thread .listener-notice")).to_contain_text("Codex stopped listening")
     expect(feedback).to_have_value("Keep my unsent draft")
     assert not reviews.pending(body).listening
     assert not reviews.bind(body).listening
     assert reviews.bind(body.model_copy(update={"start_review": True})).listening
     page.reload()
-    expect(status).to_have_text("Codex connected · session browser-")
+    expect(status.locator(".listener-label")).to_have_text("Listening")
     expect(status).to_have_accessible_name(
         "Agent connection status: Codex connected · session browser-"
     )

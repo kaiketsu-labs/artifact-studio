@@ -54,7 +54,7 @@ _READ = (
     rf"/api/design-library/{_ID}/export",
     rf"/api/design-library/{_ID}/(?:files|thumbnail|image)/{_TAIL}",
     rf"/api/artifacts/{_ID}",
-    rf"/api/artifacts/{_ID}/(?:preview|history|history/thumbnail)",
+    rf"/api/artifacts/{_ID}/(?:preview|workflow|history|history/thumbnail)",
     rf"/api/artifacts/{_ID}/feedback/{_ID}/files/{_ID}",
     rf"/api/artifacts/{_ID}/files/{_TAIL}",
     rf"/api/artifacts/{_ID}/revisions/{_ID}/files/{_TAIL}",
