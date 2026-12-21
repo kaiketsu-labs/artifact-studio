@@ -78,6 +78,10 @@ class SlideReviewState(TypedDict):
     has_unseen_changes: bool
 
 
+class ItemInTrash(FileNotFoundError):
+    """The item is hidden until restored and pending work should be abandoned."""
+
+
 class ConflictError(ValueError):
     """The caller edited an outdated revision or reused an operation ID."""
 
@@ -457,7 +461,7 @@ class Store:
             if db.execute(
                 "SELECT 1 FROM library_trash WHERE kind='presentation' AND item=?", (deck_id,)
             ).fetchone():
-                raise FileNotFoundError("This presentation is in Trash.")
+                raise ItemInTrash("This presentation is in Trash.")
         folder = (self.root / deck_id).resolve()
         if not folder.is_relative_to(self.root):
             raise ValueError("Presentation must be inside the collection.")

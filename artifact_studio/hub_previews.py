@@ -29,7 +29,7 @@ from .renderer_health import (
     check_renderer_available,
     ensure_renderer_ready,
 )
-from .storage import SAFE_ID, Store, digest, replace_text
+from .storage import SAFE_ID, ItemInTrash, Store, digest, replace_text
 from .visuals import CaptureOptions, ScopedDeckEmbedder, capture, capture_snapshot, snapshot
 
 TOKEN = re.compile(r"^[a-f0-9]{64}$")
@@ -286,6 +286,9 @@ class CoverWorker:
             job = self.jobs.get()
             try:
                 self._produce(job)
+            except ItemInTrash:
+                # Restore reuses the same cover token. Leave it eligible for a fresh render.
+                continue
             except RendererUnavailable as error:
                 self._remember(job, "renderer_unavailable", str(error), error.retry_after_seconds)
             except (OSError, ValueError) as error:
