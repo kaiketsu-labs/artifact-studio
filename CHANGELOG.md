@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/kaiketsu-labs/artifact-studio/compare/v0.14.0...v0.14.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **studio:** address 16 review findings across sharing, chat, library and presenting ([#311](https://github.com/kaiketsu-labs/artifact-studio/issues/311)) ([d9672df](https://github.com/kaiketsu-labs/artifact-studio/commit/d9672dfce7f167464f6a377ddf7275534d5b5779))
+
 ## [0.14.0](https://github.com/kaiketsu-labs/artifact-studio/compare/v0.13.2...v0.14.0) (2026-12-21)
 
 ### Library and review
