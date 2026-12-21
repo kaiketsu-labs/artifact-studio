@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Literal, cast
 from .artifact_models import ArtifactView
 from .artifacts import ArtifactStore
 from .authentication import Principal
-from .storage import Store
+from .storage import ConflictError, Store
 
 if TYPE_CHECKING:
     from .invitation_provisioning import InvitationProvisioning
@@ -513,6 +513,24 @@ class Sharing:
                 self.invitation_provisioning.changed(db, email_address(email))
         return {"id": identifier, "token": token}
 
+    def joined_scope(self, actor: Actor, token: str) -> Scope | None:
+        """Resolve a used, unexpired link only for its recipient with a current direct grant."""
+        if actor.agent:
+            raise AccessDenied
+        with self.locked(), self.connect() as db:
+            row = db.execute(
+                "SELECT i.workspace, i.kind, i.resource FROM invitations i "
+                "JOIN people p ON p.email=i.email JOIN grants g ON g.person=p.id "
+                "AND g.workspace=i.workspace AND g.kind=i.kind AND g.resource=i.resource "
+                "WHERE i.token=? AND p.id=? AND i.accepted=1 AND (i.expires=0 OR i.expires>?)",
+                (checksum(token), actor.person, time.time()),
+            ).fetchone()
+            if not row:
+                return None
+            scope = Scope(row["workspace"], row["kind"], row["resource"])
+            self.require(actor, scope)
+            return scope
+
     def accept(self, actor: Actor, token: str) -> Scope:
         with self.locked(), self.connect() as db:
             if actor.agent:
@@ -580,6 +598,26 @@ class Sharing:
                 )
             ]
             return result
+
+    def change_role(
+        self, actor: Actor, scope: Scope, identifier: str, expected: Role, role: Role
+    ) -> None:
+        """Update an owner's exact grant and cancel superseded pending invitations."""
+        with self.locked(), self.connect() as db:
+            self.manage(actor, scope)
+            target = (identifier, scope.workspace, scope.kind, scope.resource)
+            updated = db.execute(
+                "UPDATE grants SET role=? WHERE id=? AND workspace=? AND kind=? "
+                "AND resource=? AND role=? RETURNING person",
+                (role, *target, expected),
+            ).fetchone()
+            if not updated:
+                raise ConflictError("Access changed. Reopen Manage access and try again.")
+            db.execute(
+                "DELETE FROM invitations WHERE workspace=? AND kind=? AND resource=? "
+                "AND accepted=0 AND email=(SELECT email FROM people WHERE id=?)",
+                (scope.workspace, scope.kind, scope.resource, updated["person"]),
+            )
 
     def revoke(self, actor: Actor, scope: Scope, identifier: str) -> None:
         with self.locked(), self.connect() as db:

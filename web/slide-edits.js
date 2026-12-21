@@ -157,7 +157,7 @@
       if(!requests.has(signature))requests.set(signature,crypto.randomUUID());
       busy=true;update();
       try{submission=await onSend({...captured,message,edit_intent:intent,request_id:requests.get(signature),expected_mode:expectedMode});history.clear();return true;}
-      catch(error){onError(error.message);return false;}
+      catch(error){onError(error.message,error);return false;}
       finally{busy=false;update();}
     }
     async function commitText(){

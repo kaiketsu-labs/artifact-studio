@@ -32,6 +32,81 @@ def open_presentation_share(page: Page, app: RunningApp) -> None:
     panel.get_by_role("radio", name="HTML Interactive · images & animations").check()
 
 
+def open_exports(page: Page) -> None:
+    """Open audience exports from the editor menu."""
+    page.get_by_role("button", name="Menu", exact=True).click()
+    page.get_by_role("menuitem", name="Export presentation…", exact=True).click()
+
+
+def test_direct_html_download_resets_hidden_choice(page: Page, live_app: RunningApp) -> None:
+    """Use a deliberate opt-in for each outgoing audience file."""
+    live_app.store.set_slide_hidden(DECK_ID, "next", hidden=True, expected_hidden=False)
+    page.goto(f"{live_app.url}/?deck={DECK_ID}")
+    option = page.locator("#project-include-hidden")
+    for include in (True, False):
+        open_exports(page)
+        expect(option).not_to_be_checked()
+        expect(page.locator("#project-slide-count")).to_have_text("1 slide · 1 hidden excluded")
+        if include:
+            option.check()
+            expect(page.locator("#project-slide-count")).to_have_text(
+                "2 slides · 1 hidden included"
+            )
+        with page.expect_download() as downloaded:
+            page.get_by_role("button", name="Export HTML", exact=True).click()
+        document = downloaded.value.path().read_text()
+        assert ("Present with confidence" in document) == include
+        assert PRIVATE_NOTE not in document
+    assert live_app.store.read(DECK_ID).slides[1].hidden
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_powerpoint_preflight_links_each_reveal(
+    page: Page, live_app: RunningApp, artifacts: Path, width: int
+) -> None:
+    """Find both paragraphs before rendering and navigate without touching the source or draft."""
+    deck = live_app.store.read(DECK_ID)
+    deck.slides[1].html = (
+        '<article class="slide"><h1>River survey</h1>'
+        '<p data-build="1">Willows by the water</p>'
+        '<p data-build="2">A heron at dusk</p></article>'
+    )
+    live_app.store.write(DECK_ID, deck)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.emulate_media(color_scheme="dark" if width == 390 else "light")
+    attempts: list[str] = []
+    page.on(
+        "request",
+        lambda req: attempts.append(req.url) if "/exports/pptx" in req.url else None,
+    )
+    page.goto(f"{live_app.url}/?deck={DECK_ID}#cover")
+    if width == 1440:
+        page.locator('#slides [data-id="next"]').click()
+        page.locator("#feedback-text").fill("Keep this draft for the river survey.")
+        page.locator('#slides [data-id="cover"]').click()
+    open_exports(page)
+    expect(page.locator("#export-pptx-detail")).to_contain_text("2 compatibility issues")
+    page.get_by_role("button", name="Export PowerPoint", exact=True).click()
+    issues = page.locator("#powerpoint-issues")
+    expect(issues.get_by_role("button")).to_have_count(2)
+    expect(issues).to_contain_text("Slide 2 · Next steps")
+    expect(issues).to_contain_text("Willows by the water")
+    _ = page.screenshot(path=str(artifacts / "powerpoint-compatibility.png"))
+    issues.get_by_role("button", name=re.compile("A heron at dusk")).press("Enter")
+    expect(page).to_have_url(f"{live_app.url}/?deck={DECK_ID}#next")
+    marker = page.locator("#group-selection-boxes .selected")
+    expect(marker).to_be_visible()
+    paragraph = page.frame_locator("#preview").get_by_text("A heron at dusk").bounding_box()
+    outline = marker.bounding_box()
+    assert paragraph and outline and abs(paragraph["y"] - outline["y"]) <= 2
+    if width == 1440:
+        expect(page.locator("#feedback-text")).to_have_value(
+            "Keep this draft for the river survey."
+        )
+    assert not attempts
+    assert live_app.store.read(DECK_ID).slides == deck.slides
+
+
 def shared_bytes(page: Page, index: int = 0) -> bytes:
     return bytes(
         TypeAdapter(list[int]).validate_python(
@@ -80,8 +155,8 @@ def test_pdf_hidden_slide_choice_changes_downloaded_pages(
     panel = page.locator(".studio-share")
     panel.get_by_role("radio", name="PDF Still pages", exact=True).check()
     option = panel.get_by_role("checkbox", name="Include hidden slides", exact=True)
-    expect(option).to_be_checked()
-    option.uncheck()
+    expect(option).not_to_be_checked()
+    expect(panel.locator(".studio-share-count")).to_have_text("1 slide · 1 hidden excluded")
     _ = page.screenshot(path=str(artifacts / f"pdf-visible-slides-{theme}.png"))
     with page.expect_download() as visible:
         panel.get_by_role("button", name="Save file", exact=True).click()
@@ -93,7 +168,11 @@ def test_pdf_hidden_slide_choice_changes_downloaded_pages(
         panel.get_by_role("button", name="Save file", exact=True).click()
     assert len(re.findall(rb"/Type\s*/Page\b", complete.value.path().read_bytes())) == 2
     panel.get_by_role("radio", name="HTML Interactive · images & animations").check()
-    expect(option).not_to_be_visible()
+    expect(option).to_be_visible()
+    option.uncheck()
+    with page.expect_download() as audience:
+        panel.get_by_role("button", name="Save file", exact=True).click()
+    assert "Present with confidence" not in audience.value.path().read_text()
     assert live_app.store.read(DECK_ID).slides[1].hidden
     assert live_app.store.comments(DECK_ID) == []
 
@@ -106,15 +185,18 @@ def test_print_preview_hidden_slide_option_and_empty_selection(
     page.goto(f"{live_app.url}/api/decks/{DECK_ID}/exports/pdf?preview=1")
     expect(page.get_by_role("button", name="Save as PDF", exact=True)).to_be_enabled()
     option = page.get_by_role("checkbox", name="Include hidden slides", exact=True)
-    option.uncheck()
+    expect(option).not_to_be_checked()
+    assert "Present with confidence" not in page.content()
     expect(page.locator(".print-page:not([hidden])")).to_have_count(1)
     assert len(re.findall(rb"/Type\s*/Page\b", page.pdf(print_background=True))) == 1
     _ = page.screenshot(path=str(artifacts / "pdf-print-options.png"))
     option.check()
+    expect(page.locator(".print-page")).to_have_count(2)
     assert len(re.findall(rb"/Type\s*/Page\b", page.pdf(print_background=True))) == 2
     live_app.store.set_slide_hidden(DECK_ID, "cover", hidden=True, expected_hidden=False)
     page.reload()
     option.uncheck()
+    expect(page.locator(".print-page")).to_have_count(0)
     expect(page.get_by_role("button", name="Save as PDF", exact=True)).to_be_disabled()
     expect(page.get_by_role("status")).to_contain_text("No visible slides")
     option.check()

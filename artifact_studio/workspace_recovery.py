@@ -68,6 +68,7 @@ class TrashedItem(StrictModel):
     batch: str = Field(pattern=r"^[a-f0-9]{32}$")
     is_root: Literal[0, 1]
     removed: str
+    original_path: str | None = None
 
 
 class PortableWorkspace(StrictModel):
@@ -980,7 +981,7 @@ class WorkspaceRecovery:
                 )
             for entry in portable.library_trash:
                 _ = db.execute(
-                    "INSERT INTO library_trash VALUES (?,?,?,?,?,?)",
+                    "INSERT INTO library_trash VALUES (?,?,?,?,?,?,?)",
                     (
                         entry.kind,
                         entry.item,
@@ -988,6 +989,7 @@ class WorkspaceRecovery:
                         entry.batch,
                         entry.is_root,
                         entry.removed,
+                        entry.original_path,
                     ),
                 )
             for deck_id, archived_at in portable.archived_decks.items():

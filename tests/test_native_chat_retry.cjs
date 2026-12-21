@@ -2,6 +2,26 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {create,replyRecipient}=require('../web/native-conversation.js');
 
+test('a missing agent never submits or redirects a private draft or edit',async()=>{
+  const sent=[];
+  const chat=create({api:async(path,body)=>{sent.push(body);return {id:sent.length};}});
+  const draft={channel:'private',forAgent:true,message:'Private draft',requestId:'private-request',
+    contentHash:'artifact-v1',slideContentHash:'slide-v1',slideId:'cover'};
+  for(const editIntent of [undefined,{action:'replace_text',values:{text:'New heading'}}]){
+    await assert.rejects(chat.send('deck',{...draft,editIntent}),error=>{
+      assert.equal(error.agentRequired,true);
+      assert.doesNotMatch(error.message,/shared|robot/i);
+      return true;
+    });
+  }
+  assert.equal(sent.length,0);
+  assert.equal(chat.hasPendingRequest('deck',draft.requestId),false);
+  await chat.send('deck',{...draft,assigned:'personal-agent'});
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].channel,'private');
+  assert.equal(sent[0].assigned,'personal-agent');
+});
+
 test('a lost acknowledgement retries the exact saved payload after revision and routing changes',async()=>{
   const stored=new Map(),attempts=[];
   let loseResponse=true;

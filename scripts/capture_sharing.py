@@ -72,6 +72,10 @@ def main() -> None:
                 panel.get_by_role("radio", name="HTML Interactive · images & animations").check()
                 expect(panel.get_by_role("button", name="Share…", exact=True)).to_be_hidden()
                 capture("docs/screenshots/sharing-fallback.png")
+                _ = page.goto(f"{app.url}/api/decks/{DECK_ID}/exports/pdf?preview=1")
+                expect(page.get_by_role("button", name="Save as PDF")).to_be_enabled()
+                expect(page.get_by_label("Include hidden slides")).not_to_be_checked()
+                capture("docs/assets/pdf-hidden-slides.png")
                 if errors:
                     raise RuntimeError("\n".join(errors))
                 manifest = staging / "docs/screenshots/sharing-captures.json"

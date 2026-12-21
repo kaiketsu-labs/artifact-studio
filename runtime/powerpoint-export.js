@@ -10,7 +10,11 @@ limits => {
   const same = (a, b, tolerance = 0.03) => Math.abs(a - b) < tolerance;
   const label = element => element.getAttribute('data-element-id') || element.id || element.localName;
   const unsupported = (element, feature) => {
-    throw new Error(`${label(element)} uses ${feature}, which has no supported editable PowerPoint equivalent.`);
+    const index=element===slide?0:Array.prototype.indexOf.call(slide.querySelectorAll('*'),element)+1;
+    const advice=feature==='a Studio reveal step'
+      ? 'Remove this reveal in a copy, or export HTML to keep it.'
+      : 'Simplify this element in a copy, or export HTML to keep its appearance.';
+    throw Object.assign(new Error(`${label(element)} uses ${feature}, which has no supported editable PowerPoint equivalent. ${advice}`),{elementIndex:index});
   };
   const base = (type, rect) => ({
     type, x:rect.left - canvas.left, y:rect.top - canvas.top,
@@ -847,7 +851,7 @@ limits => {
       checkBytes(modelBytes);
       return {layout,modelBytes,nativeObjects};
     } catch (error) {
-      return {error:error.message};
+      return {error:error.message,elementIndex:error.elementIndex};
     }
   })();
 }

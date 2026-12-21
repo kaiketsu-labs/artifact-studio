@@ -660,13 +660,13 @@ def create_shared_editor(config: DeploymentConfig, provider: AuthProvider, hub: 
 
     @app.get("/api/decks/{deck_id}/exports/pptx")
     def download_pptx(request: Request, deck_id: str) -> Response:
-        from .powerpoint.download import powerpoint_bytes, powerpoint_response
+        from .powerpoint.download import powerpoint_download
 
         with deck_access(request, deck_id, "view") as store:
             source = store
-        data = powerpoint_bytes(source, deck_id)
+        response = powerpoint_download(source, deck_id)
         with deck_access(request, deck_id, "view"):
-            return powerpoint_response(data, deck_id)
+            return response
 
     @app.get("/api/decks/{deck_id}/workflow")
     def workflow(request: Request, deck_id: str) -> FeedbackWorkflow:

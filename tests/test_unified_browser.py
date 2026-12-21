@@ -1342,6 +1342,52 @@ def test_artifact_chat_shortcuts_and_robot_toggle(tmp_path: Path) -> None:
             peer.client.close()
 
 
+def test_owner_shares_from_editor_and_guest_reopens_with_updated_role(tmp_path: Path) -> None:
+    """Exercise invitations and permission changes using the owner's editor and a guest."""
+    with (
+        running_multiplayer_app(tmp_path / "app", tmp_path / "server.log", unified=True) as app,
+        sync_playwright() as playwright,
+    ):
+        browser = playwright.chromium.launch()
+        try:
+            with (
+                routed_multiplayer_context(browser, app, "owner") as owner,
+                routed_multiplayer_context(browser, app, "alice") as guest,
+            ):
+                editor = owner.new_page()
+                editor.goto(f"{WORKSPACE}/?deck={app.deck_id}")
+                editor.get_by_role("button", name="Share presentation", exact=True).click()
+                editor.get_by_role("button", name="Invite people or manage access").click()
+                dialog = editor.get_by_role("dialog", name="Share link")
+                dialog.get_by_label("Email address").fill("alice@example.test")
+                dialog.get_by_role("button", name="Create link").click()
+                link = dialog.get_by_label("Invitation link")
+                expect(link).to_be_visible()
+                invitation = link.input_value()
+                viewer = guest.new_page()
+                viewer.goto(invitation)
+                viewer.get_by_role("button", name="Join", exact=True).click()
+                expect(viewer.get_by_text("Can view", exact=True)).to_be_visible()
+                dialog.get_by_text("Manage access").click()
+                role = dialog.get_by_label("Access for alice@example.test")
+                role.select_option("edit")
+                dialog.get_by_role("button", name="Cancel", exact=True).click()
+                expect(role).to_have_value("view")
+                role.select_option("edit")
+                dialog.get_by_role("button", name="Confirm", exact=True).click()
+                expect(dialog.get_by_role("status")).to_contain_text("Can edit")
+                viewer.goto(invitation)
+                expect(viewer.locator("#slide-title")).to_be_visible()
+                expect(viewer.get_by_text("Can edit", exact=True)).to_be_visible()
+                expect(viewer.get_by_role("button", name="Join", exact=True)).to_have_count(0)
+                role.select_option("comment")
+                expect(dialog.get_by_role("status")).to_contain_text("Can comment")
+                viewer.goto(invitation)
+                expect(viewer.get_by_text("Can comment", exact=True)).to_be_visible()
+        finally:
+            browser.close()
+
+
 def test_invited_guest_opens_normal_editor_with_only_shared_items(tmp_path: Path) -> None:
     with (
         running_multiplayer_app(tmp_path / "app", tmp_path / "server.log", unified=True) as app,
@@ -2084,18 +2130,26 @@ def test_selected_slide_exports_respect_shared_access(tmp_path: Path) -> None:
                     page.locator('#slides [data-id="next"]').click(button="right")
                     menu = page.get_by_role("menu", name="Slide options")
                     menu.get_by_role("menuitem", name="Export", exact=True).click()
+                    menu.get_by_role("menuitem", name="HTML", exact=True).click()
+                    panel = page.locator(".studio-share")
+                    expect(panel.locator(".studio-share-count")).to_have_text("Selection · 1 slide")
                     with page.expect_download() as captured:
-                        menu.get_by_role("menuitem", name="HTML", exact=True).click()
+                        panel.get_by_role("button", name="Save file", exact=True).click()
                     html = captured.value.path().read_text()
                     assert '"id":"next"' in html and '"id":"cover"' not in html
+                    panel.get_by_role("button", name="Close share panel").click()
                     if person == "owner":
                         page.locator('#slides [data-id="cover"]').click()
                         page.locator('#slides [data-id="next"]').click(modifiers=["Shift"])
                         page.locator('#slides [data-id="next"]').click(button="right")
                         expect(menu.get_by_label("2 slides selected")).to_be_visible()
                         menu.get_by_role("menuitem", name="Export", exact=True).click()
+                        menu.get_by_role("menuitem", name="PDF", exact=True).click()
+                        expect(panel.locator(".studio-share-count")).to_have_text(
+                            "Selection · 2 slides"
+                        )
                         with page.expect_download(timeout=60000) as pdf:
-                            menu.get_by_role("menuitem", name="PDF", exact=True).click()
+                            panel.get_by_role("button", name="Save file", exact=True).click()
                         data = pdf.value.path().read_bytes()
                         assert data.startswith(b"%PDF-")
                         assert len(re.findall(rb"/Type\s*/Page\b", data)) == 2

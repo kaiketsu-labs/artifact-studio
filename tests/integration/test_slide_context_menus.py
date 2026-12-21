@@ -106,6 +106,32 @@ def test_thumbnail_comment_history_and_selection_target_the_clicked_slide(
     assert live_app.store.comments(DECK_ID) == []
 
 
+@pytest.mark.parametrize("multiple", [False, True])
+def test_sorter_comment_opens_clicked_slide_and_composer(
+    page: Page, live_app: RunningApp, multiple: bool
+) -> None:
+    """Return to the requested slide, even with a closed panel and multiple slides selected."""
+    open_editor(page, live_app)
+    feedback = page.locator("#feedback-text")
+    feedback.fill("Keep this draft on the first slide")
+    page.get_by_role("button", name="Close chat", exact=True).click()
+    page.locator("#sorter-view").click()
+    thumbnail = page.locator('#slides [data-id="next"]')
+    if multiple:
+        page.locator('#slides [data-id="cover"]').click()
+        thumbnail.click(modifiers=["Shift"])
+        expect(page.locator('#slides [aria-pressed="true"][data-id]')).to_have_count(2)
+    thumbnail.click(button="right")
+    label = "New comment on slide 2" if multiple else "New comment"
+    page.get_by_role("menuitem", name=label, exact=True).click(timeout=3000)
+    expect(page.locator("#edit-view")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#chat-slide-number")).to_have_text("02")
+    expect(feedback).to_be_focused()
+    expect(feedback).to_have_value("")
+    page.locator('#slides [data-id="cover"]').click()
+    expect(feedback).to_have_value("Keep this draft on the first slide")
+
+
 def test_thumbnail_menu_survives_scroll_in_the_chat_panel(page: Page, live_app: RunningApp) -> None:
     """A scroll elsewhere keeps the menu open while its thumbnail stays in place."""
     open_editor(page, live_app)

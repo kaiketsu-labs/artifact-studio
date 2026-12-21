@@ -12,6 +12,8 @@ The original source is part of full workspace recovery. Source-only Git sync and
 
 ## Slides authored in Studio
 
+When you choose PowerPoint, Studio checks visible slides for unsupported motion and interactive content. Select an entry to review that slide and the affected element. For an editable file, simplify those effects in a copy. To preserve the animations, export HTML. The check leaves the source deck untouched.
+
 The server's sandboxed Chromium measures the actual slide after applying its theme, fonts, layout and CSS. The exporter translates the supported objects into DrawingML. It can write formatted text, editable rectangles and ellipses, lines, supported SVG paths as native freeforms, pictures with their crops, groups, linear gradients, HTML tables, and charts with editable data. Line wrapping uses the measured lines. Text may span several editable boxes. A recipient needs the same fonts for comparable line and glyph placement.
 
 A chart produced with HTML or SVG needs categories, series and values for **Edit Data** to work. A chart author can supply these on the chart container through `data-pptx-export-chart`, for example:

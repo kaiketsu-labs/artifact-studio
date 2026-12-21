@@ -34,6 +34,13 @@ async function boot() {
   $('new-workspace').hidden = !state.session.can_create;
   $('workspace').replaceChildren(...state.session.workspaces.map(item => new Option(item.title, item.id)));
   const invitation = new URLSearchParams(location.hash.slice(1)).get('invite');
+  if (invitation) {
+    const existing = await api('/api/invitations/resolve', {token:invitation}).catch(() => null);
+    if (existing?.workspace && new URLSearchParams(location.hash.slice(1)).get('invite') === invitation) {
+      await openInvitationScope(existing);
+      return;
+    }
+  }
   $('invitation').hidden = !invitation;
   $('invite-account').textContent = `Join as ${state.session.email}.`;
   const desired = requested.get('workspace');
@@ -345,18 +352,21 @@ $('agent-form').addEventListener('submit', async event => {
 });
 $('copy-token').addEventListener('click', event => copyField('agent-token', event.currentTarget));
 $('copy-invite').addEventListener('click', event => copyField('invite-link', event.currentTarget));
+async function openInvitationScope(scope) {
+  const resource = scope.kind === 'workspace' ? {} : {[scope.kind]: scope.resource};
+  if (state.session.scoped_editor_available && !state.session.editor_available && scope.workspace === 'default') {
+    location.replace('/' + (scope.kind === 'workspace' ? '' : '?' + new URLSearchParams(resource)));
+    return;
+  }
+  history.replaceState(null, '', `${collaborationPath}?${new URLSearchParams({workspace:scope.workspace, ...resource})}`);
+  await boot();
+}
 $('join').addEventListener('click', async () => {
   $('join').disabled = true;
   try {
     const token = new URLSearchParams(location.hash.slice(1)).get('invite');
     const scope = await api('/api/invitations/accept', {token});
-    if (state.session.scoped_editor_available && !state.session.editor_available && scope.workspace === 'default') {
-      const params = scope.kind === 'workspace' ? '' : '?' + new URLSearchParams({[scope.kind]: scope.resource});
-      location.replace('/' + params);
-      return;
-    }
-    history.replaceState(null, '', `${collaborationPath}?${new URLSearchParams({workspace: scope.workspace, ...(scope.kind === 'artifact' ? {artifact: scope.resource} : {})})}`);
-    await boot();
+    await openInvitationScope(scope);
     notice('You joined the shared workspace.');
   }
   catch (error) {notice(error.status === 404 ? 'This invitation is unavailable for this account. Check the invited email or ask for a new link.' : error.message);} finally {$('join').disabled = false;}

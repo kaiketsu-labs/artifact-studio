@@ -299,6 +299,10 @@ class Store:
             from .designs.elements import install_element_alternatives
 
             install_element_alternatives(db)
+            if "original_path" not in {
+                row[1] for row in db.execute("PRAGMA table_info(library_trash)")
+            }:
+                _ = db.execute("ALTER TABLE library_trash ADD COLUMN original_path TEXT")
             columns = {row[1] for row in db.execute("PRAGMA table_info(feedback)")}
             if "target" not in columns:
                 _ = db.execute("ALTER TABLE feedback ADD COLUMN target TEXT")

@@ -918,6 +918,8 @@ class ArtifactStore:
             project_title=project.title,
             source_path=str(folder),
             legacy_deck_id=artifact_id,
+            slide_count=len(deck.slides),
+            hidden_slide_count=sum(slide.hidden for slide in deck.slides),
             snapshot_mode="legacy-in-place",
             files_complete=files_complete,
             presentation_versions={

@@ -46,6 +46,11 @@
 @media print{#motion-setting{display:none!important}}
 
 /* These controls live only in the private presenter board. */
+@media(hover:hover) { .single-controls:not(:hover):focus-within:not(:has(:focus-visible)) { opacity:0; } }
+.single-controls:has(:focus-visible) { opacity:1; }
+.blackout .laser-pointer { visibility:hidden; }
+.presenter-reveal-cue { font-size:12px; color:#d5e6f9; white-space:nowrap; }
+.presenter-nav:has(.presenter-reveal-cue:not([hidden])) { flex-wrap:wrap; row-gap:4px; }
 .presenter-layout-picker { display:flex; align-items:center; gap:7px; font-size:12px; color:inherit; }
 .presenter-top { flex-wrap:wrap; row-gap:6px; }
 .presenter-top .display-tools { flex-wrap:wrap; min-width:0; }

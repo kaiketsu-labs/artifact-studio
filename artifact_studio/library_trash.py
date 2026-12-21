@@ -43,21 +43,71 @@ class Empty(StrictModel):
     confirm: Literal["empty-trash"]
 
 
-def listing(db: sqlite3.Connection) -> dict[str, object]:
-    """Expose titles and opaque restore handles, without source or credential data."""
+def _locations(
+    store: Store, db: sqlite3.Connection, batch: str | None = None
+) -> tuple[dict[tuple[str, str], str], dict[str, str]]:
+    """Resolve library labels and the outermost hidden ancestor of each removed group."""
+    nodes = {node.id: node for node in ProjectTree(store).document().nodes}
+    hidden = {
+        str(row[0]): str(row[1])
+        for row in db.execute(
+            "SELECT item,batch FROM library_trash WHERE kind IN ('folder','project')"
+        )
+    }
+    labels = {node.id: node.title for node in nodes.values() if node.kind == "folder"}
+    labels.update(db.execute("SELECT id,json_extract(document,'$.title') FROM artifact_projects"))
+    labels[LEGACY_PROJECT] = "Presentations"
+    paths: dict[tuple[str, str], str] = {}
+    blockers: dict[str, str] = {}
+    for kind, item, group, project in db.execute(
+        "SELECT t.kind,t.item,t.batch,coalesce(a.project_id,p.project_id,?) "
+        "FROM library_trash t LEFT JOIN artifact_items a ON t.kind='artifact' AND a.id=t.item "
+        "LEFT JOIN artifact_legacy_projects p ON t.kind='presentation' AND p.artifact_id=t.item "
+        "WHERE ? IS NULL OR t.batch=?",
+        (LEGACY_PROJECT, batch, batch),
+    ):
+        parent = (
+            project
+            if kind in {"artifact", "presentation"}
+            else (nodes[item].parent_id if item in nodes else None)
+        )
+        parts: list[str] = []
+        while parent:
+            parts.append(labels.get(parent, parent))
+            if parent in hidden and hidden[parent] != group:
+                blockers[group] = hidden[parent]
+            parent = nodes[parent].parent_id if parent in nodes else None
+        paths[kind, item] = " / ".join(["Library", *reversed(parts)])
+    return paths, blockers
+
+
+def listing(db: sqlite3.Connection, store: Store | None = None) -> dict[str, object]:
+    """Expose library labels and opaque restore handles without filesystem paths."""
     batches: dict[str, list[dict[str, object]]] = {}
     for row in db.execute(
-        "SELECT batch,kind,item,title,removed,is_root FROM library_trash "
+        "SELECT batch,kind,item,title,removed,is_root,original_path FROM library_trash "
         "ORDER BY removed DESC,batch,is_root DESC,kind,item"
     ):
         batches.setdefault(str(row["batch"]), []).append(dict(row))
+    token = digest(json.dumps(batches, sort_keys=True))
+    paths, blockers = _locations(store, db) if store and batches else ({}, {})
     items: list[dict[str, object]] = []
-    for group in batches.values():
+    for batch, group in batches.items():
         root, *children = group
         if root["is_root"] != 1 or any(entry["is_root"] != 0 for entry in children):
             raise ConflictError("Trash has an incomplete group. Check the workspace backup.")
-        items.append({**root, "count": len(group), "children": children})
-    return {"items": items, "content_hash": digest(json.dumps(items, sort_keys=True))}
+        for entry in group:
+            if entry["original_path"] is None:
+                entry["original_path"] = paths.get((str(entry["kind"]), str(entry["item"])))
+        items.append(
+            {
+                **root,
+                "count": len(group),
+                "children": children,
+                "restore_first": blockers.get(batch),
+            }
+        )
+    return {"items": items, "content_hash": token}
 
 
 def move(store: Store, body: Removal) -> None:
@@ -122,11 +172,17 @@ def move(store: Store, body: Removal) -> None:
         batch = uuid.uuid4().hex
         now = datetime.now(UTC).isoformat()
         _ = db.executemany(
-            "INSERT INTO library_trash VALUES (?,?,?,?,?,?)",
+            "INSERT INTO library_trash (kind,item,title,batch,is_root,removed) "
+            "VALUES (?,?,?,?,?,?)",
             [
                 (kind, item, title, batch, int(kind == body.kind and item == body.id), now)
                 for kind, item, title in rows
             ],
+        )
+        paths, _ = _locations(store, db, batch)
+        _ = db.executemany(
+            "UPDATE library_trash SET original_path=? WHERE kind=? AND item=?",
+            [(path, kind, item) for (kind, item), path in paths.items()],
         )
         _ = db.execute(
             "UPDATE review_sessions SET enabled=0,expires_at=0 WHERE deck IN "
@@ -140,32 +196,15 @@ def restore(store: Store, batch: str) -> None:
     """Reject orphaned restores until the parent is visible again."""
     with store.connect() as db:
         _ = db.execute("BEGIN IMMEDIATE")
-        parent = db.execute(
-            "SELECT 1 FROM library_trash t JOIN library_trash p ON p.kind='project' "
-            "AND p.batch<>t.batch AND p.item IN (SELECT project_id FROM artifact_items "
-            "WHERE id=t.item UNION SELECT project_id FROM artifact_legacy_projects "
-            "WHERE artifact_id=t.item) WHERE t.batch=?",
-            (batch,),
-        ).fetchone()
-        if parent:
-            raise ConflictError("Restore the parent project or folder first.")
-        tree = ProjectTree(store).path
-        if tree.is_symlink():
-            raise ValueError("Project navigation cannot be a linked file.")
-        if tree.exists():
-            hidden = {
-                r[0]: r[1]
-                for r in db.execute(
-                    "SELECT item,batch FROM library_trash WHERE kind IN ('folder','project')"
-                )
-            }
-            for node in TreeDocument.model_validate_json(tree.read_text()).nodes:
-                if (
-                    hidden.get(node.id) == batch
-                    and node.parent_id
-                    and hidden.get(node.parent_id, batch) != batch
-                ):
-                    raise ConflictError("Restore the parent folder first.")
+        _, blockers = _locations(store, db, batch)
+        if batch in blockers:
+            parent = db.execute(
+                "SELECT kind,title FROM library_trash WHERE batch=? AND is_root=1",
+                (blockers[batch],),
+            ).fetchone()
+            if not parent:
+                raise ConflictError("Trash has an incomplete group. Check the workspace backup.")
+            raise ConflictError(f"Restore the {parent[0]} “{parent[1]}” first.")
         if not db.execute("DELETE FROM library_trash WHERE batch=?", (batch,)).rowcount:
             raise ConflictError("This item has already left Trash. Reopen Trash to refresh.")
 
@@ -181,7 +220,8 @@ def trash_routes(
     @router.get("")
     def entries(request: Request) -> dict[str, object]:
         with access(request) as store, store.connect() as db:
-            return listing(db)
+            _ = db.execute("BEGIN")
+            return listing(db, store)
 
     @router.post("/move")
     def remove(request: Request, body: Removal) -> dict[str, bool]:

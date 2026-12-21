@@ -57,6 +57,47 @@ def accept(client: httpx.Client, token: str) -> None:
     assert response.status_code == 200, response.text
 
 
+def test_reopen_only_current_grant_and_change_exact_role(tmp_path: Path) -> None:
+    """Reopening never applies the invitation role again, even across a downgrade."""
+    with (
+        running_multiplayer_app(tmp_path / "app", tmp_path / "log", unified=True) as app,
+        human(app, "owner") as owner,
+        human(app, "alice") as alice,
+        human(app, "bob") as bob,
+    ):
+        token = grant(owner, "alice", app.deck_id)
+        resolve = "/api/invitations/resolve"
+        access = "/api/workspaces/default/access"
+        scope = {"kind": "artifact", "resource": app.deck_id}
+        assert alice.post(resolve, json={"token": token}).json() == {}
+        accept(alice, token)
+        assert bob.post(resolve, json={"token": token}).json() == {}
+        identifier = owner.get(access, params=scope).json()["grants"][0]["id"]
+        endpoint = f"{access}/{identifier}/role"
+        change = {**scope, "role": "view", "expected": "edit"}
+        assert alice.post(endpoint, json=change).status_code == 404
+        assert owner.post(endpoint, json={**change, "resource": app.artifact_id}).status_code == 409
+        assert owner.post(endpoint, json={**change, "role": "owner"}).status_code == 422
+        assert owner.post(endpoint, json=change).is_success
+        assert owner.post(endpoint, json=change).status_code == 409
+        assert alice.post(resolve, json={"token": token}).json() == {
+            "workspace": "default",
+            **scope,
+        }
+        assert alice.post("/api/invitations/accept", json={"token": token}).status_code == 404
+        assert alice.get(access, params=scope).json()["role"] == "view"
+        pending = grant(owner, "alice", app.deck_id)
+        assert owner.post(
+            endpoint, json={**scope, "expected": "view", "role": "comment"}
+        ).is_success
+        assert alice.post("/api/invitations/accept", json={"token": pending}).status_code == 404
+        assert alice.get(access, params=scope).json()["role"] == "comment"
+        new_link = grant(owner, "alice", app.deck_id)
+        accept(alice, new_link)
+        assert owner.post(f"{access}/{identifier}/revoke", json=scope).is_success
+        assert alice.post(resolve, json={"token": new_link}).json() == {}
+
+
 def agent(client: httpx.Client, artifact: str) -> str:
     response = client.post(
         "/api/workspaces/default/agents",

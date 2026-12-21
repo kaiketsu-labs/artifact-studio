@@ -87,11 +87,41 @@
   color: var(--muted);
   font-size: 13px;
 }
-.chat-tabs > button[aria-selected="true"] {
+#chat-tabs > button[aria-selected="true"] {
   border-bottom-color: var(--blue);
-  color: var(--ink);
+  color: var(--ink, #20242b);
   font-weight: 600;
 }
+#next-unread-chat {
+  flex: none;
+  margin-bottom: 6px;
+  color: var(--link, #315fa8);
+  font-size: 12px;
+}
+.thumb-unread {
+  display: inline-flex;
+  flex: none;
+  color: var(--blue);
+}
+.thumb-unread .ui-icon { width: 15px; height: 15px; stroke-width: 2.4; }
+#private-chat-label {
+  color: var(--agent-request-ink);
+  margin: 0 3px 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.agent-recovery:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 3px;
+  flex: none;
+  font-size: 12px;
+}
+.agent-recovery span:empty { display: none; }
+.agent-recovery button { padding: 5px 8px; font-size: 12px; }
+.discussion .comment[data-comment-id]:focus { outline: 2px solid var(--blue); outline-offset: -2px; }
 .chat-unread-dot:not([hidden]) {
   width: 7px;
   height: 7px;

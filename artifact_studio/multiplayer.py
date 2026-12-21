@@ -41,6 +41,7 @@ from .multiplayer_access import (
     AccessDenied,
     Actor,
     Kind,
+    Role,
     Scope,
     Sharing,
     checksum,
@@ -92,6 +93,13 @@ class InviteInput(ScopeInput):
     email: str = Field(max_length=254)
     role: Literal["view", "comment", "edit"] = "edit"
     no_expiry: bool = False
+
+
+class RoleChange(ScopeInput):
+    """Apply a direct role change only to the permission the owner reviewed."""
+
+    expected: Role
+    role: Role
 
 
 class ProvisioningRetry(StrictModel):
@@ -345,15 +353,24 @@ def create_app(
     def create_workspace(request: Request, body: TitleInput) -> dict[str, str]:
         return {"id": hub.create_workspace(actor_of(request), body.title.strip())}
 
-    @app.post("/api/invitations/accept")
-    def accept(request: Request, body: AcceptInput) -> dict[str, str]:
-        scope = hub.accept(actor_of(request), body.token)
+    def invitation_result(request: Request, scope: Scope) -> dict[str, str]:
+        """Build the same safe destination for a first visit and an existing grant."""
         result = {"workspace": scope.workspace, "kind": scope.kind, "resource": scope.resource}
         if admission is not None:
             result["destination"] = invitation_destination(
                 scope, unified=bool(getattr(request.state, "unified_studio", False))
             )
         return result
+
+    @app.post("/api/invitations/resolve")
+    def resolve_invitation(request: Request, body: AcceptInput) -> dict[str, str]:
+        """Return no invitation metadata until the recipient already has access."""
+        scope = hub.joined_scope(actor_of(request), body.token)
+        return invitation_result(request, scope) if scope else {}
+
+    @app.post("/api/invitations/accept")
+    def accept(request: Request, body: AcceptInput) -> dict[str, str]:
+        return invitation_result(request, hub.accept(actor_of(request), body.token))
 
     @app.get("/api/workspaces/{workspace}/invitation-provisioning")
     def provisioning_status(request: Request, workspace: str) -> list[dict[str, object]]:
@@ -523,6 +540,20 @@ def create_app(
             "id": invitation["id"],
             "url": config.public_url + path + "#invite=" + invitation["token"],
         }
+
+    @app.post("/api/workspaces/{workspace}/access/{identifier}/role")
+    def change_role(
+        request: Request, workspace: str, identifier: str, body: RoleChange
+    ) -> dict[str, bool]:
+        """Allow the workspace owner to revise an existing grant in place."""
+        hub.change_role(
+            actor_of(request),
+            Scope(workspace, body.kind, body.resource),
+            identifier,
+            body.expected,
+            body.role,
+        )
+        return {"ok": True}
 
     @app.post("/api/workspaces/{workspace}/access/{identifier}/revoke")
     def revoke(

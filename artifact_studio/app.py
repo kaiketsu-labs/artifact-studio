@@ -2141,10 +2141,10 @@ async def project_open(request: Request) -> dict[str, object]:
 
 
 @app.get("/api/decks/{deck_id}/exports/html")
-def export_html(deck_id: DeckID) -> HTMLResponse:
+def export_html(deck_id: DeckID, include_hidden: bool = False) -> HTMLResponse:
     """Download an offline HTML slideshow with local images, fonts and animations embedded."""
     return HTMLResponse(
-        audience_html(store, deck_id),
+        audience_html(store, deck_id, include_hidden=include_hidden),
         headers={
             "Content-Disposition": f'attachment; filename="{deck_id}.html"',
             "Cache-Control": "no-store",
@@ -2173,17 +2173,19 @@ def presentation_runtime(deck_id: DeckID, request: Request) -> Response:
 
 
 @app.get("/api/decks/{deck_id}/audience")
-def audience_preview(deck_id: DeckID) -> HTMLResponse:
+def audience_preview(deck_id: DeckID, include_hidden: bool = False) -> HTMLResponse:
     """View the sanitized offline audience document inline, without notes or review state."""
-    return HTMLResponse(audience_html(store, deck_id), headers=audience_headers())
+    return HTMLResponse(
+        audience_html(store, deck_id, include_hidden=include_hidden), headers=audience_headers()
+    )
 
 
 @app.get("/api/decks/{deck_id}/exports/pptx")
 def download_pptx(deck_id: DeckID) -> Response:
     """Download the visible slides as editable PowerPoint objects."""
-    from .powerpoint.download import powerpoint_bytes, powerpoint_response
+    from .powerpoint.download import powerpoint_download
 
-    return powerpoint_response(powerpoint_bytes(store, deck_id), deck_id)
+    return powerpoint_download(store, deck_id)
 
 
 if deployment.mode == "hosted":
@@ -2198,9 +2200,14 @@ if deployment.mode == "hosted":
 
 
 @app.get("/api/decks/{deck_id}/exports/pdf")
-def export_pdf(deck_id: DeckID) -> HTMLResponse:
+def export_pdf(deck_id: DeckID, include_hidden: bool = False) -> HTMLResponse:
     """Open the PDF preview with hidden-slide controls and all builds."""
-    return HTMLResponse(audience_html(store, deck_id, printing=True), headers=audience_headers())
+    return HTMLResponse(
+        audience_html(
+            store, deck_id, printing=True, print_preview=True, include_hidden=include_hidden
+        ),
+        headers=audience_headers(),
+    )
 
 
 def audience_headers() -> dict[str, str]:

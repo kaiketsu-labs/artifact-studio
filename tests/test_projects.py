@@ -257,27 +257,55 @@ def test_standalone_html_embeds_images_fonts_and_animations_without_private_text
     deck.slides[
         1
     ].html = '<article class="slide"><h1 data-build="2">Hidden final content</h1></article>'
+    deck.slides[1].interactive_html = "<p>Hidden interactive content</p>"
     store.write(TEMPLATE_ID, deck)
-    html = audience_html(store, TEMPLATE_ID)
+    visible_html = audience_html(store, TEMPLATE_ID)
+    assert "Hidden final content" not in visible_html
+    assert "Hidden interactive content" not in visible_html
+    html = audience_html(store, TEMPLATE_ID, include_hidden=True)
     assert "data:image/svg+xml;base64," in html and "data:font/woff2;base64," in html
     assert "@keyframes arrive" in html and r"data-build=\"2\"" in html
     assert 'data-export="audience"' in html and 'id="slideshow-styles"' in html
     assert 'class="brand"' in html and 'data-progress="none"' in html
     assert "<script src=" not in html and '<link rel="stylesheet"' not in html
     assert "PRIVATE SPEAKER CONTEXT" not in html and "PRIVATE AGENT CONTEXT" not in html
-    pdf = audience_html(store, TEMPLATE_ID, printing=True)
+    pdf = audience_html(store, TEMPLATE_ID, printing=True, include_hidden=True)
     assert pdf.count('<section class="print-page"') == 2
     assert "Hidden final content" in pdf and "Save as PDF" in pdf
     assert '<html lang="de" class="brand" dir="rtl" data-progress="none">' in pdf
     assert "PRIVATE SPEAKER CONTEXT" not in pdf and "PRIVATE AGENT CONTEXT" not in pdf
     assert "data:image/svg+xml;base64," in pdf
-    visible = audience_html(store, TEMPLATE_ID, printing=True, include_hidden=False)
+    visible = audience_html(store, TEMPLATE_ID, printing=True)
     assert visible.count('<section class="print-page"') == 1
     assert "Hidden final content" not in visible
+    assert "Hidden interactive content" not in visible
     assert store.read(TEMPLATE_ID).slides[1].hidden
     store.set_slide_hidden(TEMPLATE_ID, deck.slides[0].id, hidden=True, expected_hidden=False)
     with pytest.raises(ValueError, match="No visible slides"):
         _ = audience_html(store, TEMPLATE_ID, printing=True, include_hidden=False)
+    with pytest.raises(ValueError, match="No visible slides"):
+        _ = audience_html(store, TEMPLATE_ID)
+
+
+@pytest.mark.parametrize("route", ["audience", "exports/html", "exports/pdf?preview=1"])
+def test_hidden_slides_absent_from_default_audience_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    """Keep excluded markup, interactive data and asset references out of direct downloads."""
+    make_design(tmp_path / TEMPLATE_ID)
+    store = Store(tmp_path, tmp_path / "state/review.sqlite3")
+    deck = store.read(TEMPLATE_ID)
+    deck.slides[1].hidden = True
+    deck.slides[1].html = '<article class="slide">EXCLUDED_SLIDE</article>'
+    deck.slides[1].interactive_html = "<p>EXCLUDED_CONTENT</p>"
+    store.write(TEMPLATE_ID, deck)
+    monkeypatch.setattr(service, "store", store)
+    client = TestClient(service.app)
+    path = f"/api/decks/{TEMPLATE_ID}/{route}"
+    visible = client.get(path).raise_for_status().content
+    assert b"EXCLUDED_" not in visible
+    complete = client.get(path, params={"include_hidden": True}).raise_for_status().content
+    assert b"EXCLUDED_SLIDE" in complete and b"EXCLUDED_CONTENT" in complete
 
 
 def test_project_and_export_http_routes_and_cross_origin_guard(

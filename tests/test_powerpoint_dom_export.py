@@ -12,7 +12,7 @@ from PIL import Image
 
 from artifact_studio.models import Slide
 from artifact_studio.powerpoint.dom_export import extract_dom_slides
-from artifact_studio.powerpoint.download import powerpoint_bytes
+from artifact_studio.powerpoint.download import powerpoint_bytes, powerpoint_download
 from artifact_studio.storage import Store
 from tests.design_factory import TEMPLATE_ID, make_design
 
@@ -134,6 +134,25 @@ def test_interactive_slide_names_source_before_opening_browser(store: Store) -> 
     )
     with pytest.raises(ValueError, match=r"Slide 9 .*uses an interactive document"):
         _ = extract_dom_slides(store, DECK, [slide], slide_numbers=[9])
+
+
+@pytest.mark.browser
+@RENDER
+def test_powerpoint_download_identifies_the_incompatible_paragraph(store: Store) -> None:
+    """Expose the exact location even when the editor preflight was bypassed."""
+    deck = store.read(DECK)
+    deck.slides[
+        0
+    ].html = (
+        '<article class="slide"><h1>Wetlands</h1><p data-build="1">Migrating birds</p></article>'
+    )
+    store.write(DECK, deck)
+    response = powerpoint_download(store, DECK)
+    assert response.status_code == 400
+    detail = json.loads(bytes(response.body))
+    assert detail["issue"] == {"slide_id": deck.slides[0].id, "element_index": 2}
+    assert "Remove this reveal in a copy" in detail["detail"]
+    assert store.read(DECK).slides == deck.slides
 
 
 @pytest.mark.browser

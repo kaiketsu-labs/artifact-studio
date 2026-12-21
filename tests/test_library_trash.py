@@ -215,7 +215,7 @@ def test_unlisted_batch_cannot_be_purged(tmp_path: Path) -> None:
     with store.connect() as db:
         token = str(listing(db)["content_hash"])
         _ = db.execute(
-            "INSERT INTO library_trash VALUES ('project',?,?,'missing',0,'today')",
+            "INSERT INTO library_trash VALUES ('project',?,?,'missing',0,'today',NULL)",
             (project.id, project.title),
         )
     with pytest.raises(ConflictError):
@@ -235,3 +235,42 @@ def test_recreated_project_file_survives_rollback(tmp_path: Path) -> None:
         library_trash._undo_move(staged, brief)  # pyright: ignore[reportPrivateUsage]
     assert brief.read_text() == "Concurrent update"
     assert staged.read_text() == "Original"
+
+
+def test_trash_location_snapshot_and_nested_dependencies(tmp_path: Path) -> None:
+    """Capture original names and enforce current ancestors in separate restore batches."""
+    from artifact_studio.project_tree import TreeChange
+
+    store = Store(tmp_path / "collection", tmp_path / "review.sqlite3")
+    registry = ArtifactStore(store)
+    project = registry.create_project("Research")
+    source = tmp_path / "Moon.md"
+    _ = source.write_text("# Moon")
+    item = registry.register_artifact(project.id, "Moon", source, source.name)
+    tree = ProjectTree(store)
+    folder = str(tree.create_folder("Original", tree.view().content_hash)["id"])
+    _ = tree.move_project(project.id, tree.view().content_hash, folder)
+    move(store, Removal(kind="artifact", id=item.id))
+    _ = tree.change(
+        TreeChange(
+            action="rename", id=folder, title="New name", expected_hash=tree.view().content_hash
+        )
+    )
+    move(store, Removal(kind="project", id=project.id, expected_hash=tree.view().content_hash))
+    move(store, Removal(kind="folder", id=folder, expected_hash=tree.view().content_hash))
+    with store.connect() as db:
+        batches = {
+            str(row[0]): str(row[1]) for row in db.execute("SELECT item,batch FROM library_trash")
+        }
+        original = db.execute(
+            "SELECT original_path FROM library_trash WHERE item=?", (item.id,)
+        ).fetchone()
+        assert original[0] == "Library / Original / Research"
+    with pytest.raises(ConflictError, match="New name"):
+        restore(store, batches[item.id])
+    restore(store, batches[folder])
+    with pytest.raises(ConflictError, match="Research"):
+        restore(store, batches[item.id])
+    restore(store, batches[project.id])
+    restore(store, batches[item.id])
+    assert registry.get_artifact(item.id).project_id == project.id

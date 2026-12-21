@@ -217,7 +217,7 @@ class SharingService:
         format: ShareFormat | None,
         deadline: float | None = None,
         *,
-        include_hidden: bool = True,
+        include_hidden: bool = False,
         slide_ids: list[str] | None = None,
     ) -> PreparedShare:
         """Capture one selected revision, requiring a format for presentations."""
@@ -286,7 +286,7 @@ class SharingService:
         )
 
     def prepare_artifact(
-        self, artifact_id: str, format: ShareFormat | None = None, *, include_hidden: bool = True
+        self, artifact_id: str, format: ShareFormat | None = None, *, include_hidden: bool = False
     ) -> PreparedShare:
         """Prepare the current artifact revision for download or an email draft."""
         return self.prepare(
@@ -311,7 +311,7 @@ class SharingService:
         format: ShareFormat | None,
         deadline: float | None = None,
         *,
-        include_hidden: bool = True,
+        include_hidden: bool = False,
     ) -> tuple[str, ...]:
         """Check and write one artifact, releasing its captured bytes before the next."""
         if artifact.legacy_deck_id:
@@ -332,7 +332,7 @@ class SharingService:
         return excluded
 
     def prepare_project(
-        self, project_id: str, format: ShareFormat | None = None, *, include_hidden: bool = True
+        self, project_id: str, format: ShareFormat | None = None, *, include_hidden: bool = False
     ) -> PreparedShare:
         """Prepare a ZIP containing audience exports of all project artifacts."""
         return self.prepare(
@@ -344,7 +344,7 @@ class SharingService:
         selection: ShareSelection,
         format: ShareFormat | None = None,
         *,
-        include_hidden: bool = True,
+        include_hidden: bool = False,
         slide_ids: list[str] | None = None,
     ) -> PreparedShare:
         """Build a single file or archive from the selected immutable revisions."""

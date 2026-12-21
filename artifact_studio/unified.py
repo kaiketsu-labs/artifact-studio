@@ -118,6 +118,7 @@ class UnifiedStudio:
                 "/api/together/session",
                 "/api/workspaces",
                 "/api/invitations/accept",
+                "/api/invitations/resolve",
                 "/api/review/hooks",
                 "/web/multiplayer.js",
                 "/web/multiplayer.css",

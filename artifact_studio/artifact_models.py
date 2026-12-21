@@ -95,6 +95,8 @@ class ArtifactView(ArtifactManifest):
     approved: bool = False
     has_unseen_changes: bool = False
     legacy_deck_id: str | None = None
+    slide_count: int = 0
+    hidden_slide_count: int = 0
     source_path: str
     snapshot_mode: Literal["immutable", "legacy-in-place"] = "immutable"
     files_complete: bool = True

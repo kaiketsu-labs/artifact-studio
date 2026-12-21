@@ -95,10 +95,10 @@ def test_original_file_and_excluded_dependency(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("scoped", [False, True])
-def test_pdf_hidden_choice_applies_to_artifacts_and_project_archives(
+def test_hidden_choice_applies_to_artifacts_and_project_archives(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scoped: bool
 ) -> None:
-    """Propagate the option through project ZIPs without affecting interactive HTML exports."""
+    """Filter slides before rendering or archiving either audience format."""
     from tests.design_factory import TEMPLATE_ID, make_design
 
     make_design(tmp_path / "workspace" / TEMPLATE_ID)
@@ -126,7 +126,7 @@ def test_pdf_hidden_choice_applies_to_artifacts_and_project_archives(
     monkeypatch.setattr("artifact_studio.sharing._scoped_pdf", scoped_pdf)
     registry = ArtifactStore(store)
     sharing = SharingService(store, registry, scoped_limit=100_000_000 if scoped else None)
-    _ = sharing.prepare_artifact(deck.id, "pdf", include_hidden=False)
+    _ = sharing.prepare_artifact(deck.id, "pdf")
     assert "HIDDEN_APPENDIX_SENTINEL" not in documents[-1]
     _ = sharing.prepare_project(
         registry.get_artifact(deck.id).project_id, "pdf", include_hidden=False
@@ -134,8 +134,25 @@ def test_pdf_hidden_choice_applies_to_artifacts_and_project_archives(
     assert all("HIDDEN_APPENDIX_SENTINEL" not in document for document in documents)
     _ = sharing.prepare_artifact(deck.id, "pdf", include_hidden=True)
     assert "HIDDEN_APPENDIX_SENTINEL" in documents[-1]
-    html = sharing.prepare_artifact(deck.id, "html", include_hidden=False)
-    assert b"HIDDEN_APPENDIX_SENTINEL" in html.data
+    html = sharing.prepare_artifact(deck.id, "html")
+    assert b"HIDDEN_APPENDIX_SENTINEL" not in html.data
+    selection = sharing.select("artifact", deck.id)
+    assert selection.artifacts[0].slide_count == 2
+    assert selection.artifacts[0].hidden_slide_count == 1
+    for include in (False, True):
+        project = sharing.prepare_project(
+            registry.get_artifact(deck.id).project_id, "html", include_hidden=include
+        )
+        with ZipFile(BytesIO(project.data)) as archive:
+            assert (b"HIDDEN_APPENDIX_SENTINEL" in archive.read(archive.namelist()[0])) == include
+    for format in ("html", "pdf"):
+        with pytest.raises(ValueError, match="No visible slides"):
+            _ = sharing.prepare(selection, format, slide_ids=["appendix"])
+        exported = sharing.prepare(selection, format, slide_ids=["appendix"], include_hidden=True)
+        if format == "html":
+            assert b"HIDDEN_APPENDIX_SENTINEL" in exported.data
+            assert b'"hidden":true' not in exported.data
+    assert store.read(deck.id).slides[1].hidden
 
 
 def test_project_with_duplicate_titles_uses_unique_folders(tmp_path: Path) -> None:

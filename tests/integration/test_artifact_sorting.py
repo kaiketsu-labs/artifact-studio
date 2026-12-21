@@ -148,3 +148,87 @@ def test_compact_list_preserves_library_workflow(
     expect(menu_button).to_be_focused()
     page.get_by_role("button", name="Open Orbit 2", exact=True).press("Enter")
     expect(page.locator(".hub-edit-heading").get_by_role("heading", name="Orbit 2")).to_be_visible()
+
+
+def test_list_selection_keyboard_and_header_order(
+    live_app: RunningApp, page: Page, tmp_path: Path, artifacts: Path
+) -> None:
+    """Select by metadata or keyboard, keep selections across sorts, and open by name."""
+    project = sorting_project(live_app, tmp_path)
+    page.goto(f"{live_app.url}/?project={project.id}")
+    page.get_by_role("button", name="List view").click()
+    table = page.get_by_role("table", name="Artifacts")
+    name = table.get_by_role("columnheader", name="Name")
+    name.get_by_role("button").click()
+    expect(name).to_have_attribute("aria-sort", "ascending")
+    rows = table.locator("tbody tr")
+    selected = table.locator('tbody tr[aria-selected="true"]')
+    rows.first.locator(".hub-list-kind").click()
+    expect(rows.first).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(rows.nth(1)).to_be_focused()
+    expect(selected).to_contain_text("Orbit 2")
+    page.keyboard.press("Shift+ArrowUp")
+    expect(selected).to_have_count(2)
+    rows.last.locator(".hub-list-project").click(modifiers=["Shift"])
+    expect(selected).to_have_count(2)
+    expect(selected.first).to_contain_text("Orbit 2")
+    rows.first.locator(".hub-list-open").click(modifiers=["Meta"])
+    expect(selected).to_have_count(3)
+    page.keyboard.press(" ")
+    expect(selected).to_have_count(2)
+    name.get_by_role("button").press("Enter")
+    expect(name).to_have_attribute("aria-sort", "descending")
+    expect(name.get_by_role("button")).to_be_focused()
+    expect(selected.first).to_contain_text("Orbit 10")
+    expect(page.locator("#hub-result-count")).to_have_text("3 artifacts · 2 selected")
+    selected.first.locator(".hub-list-kind").click(button="right")
+    expect(page.get_by_role("menuitem", name="Copy 2 selected links")).to_be_visible()
+    page.keyboard.press("Escape")
+    _ = page.screenshot(path=artifacts / "selected.png")
+    page.get_by_role("button", name="Appearance", exact=True).click()
+    page.get_by_role("menuitemradio", name="Dark", exact=True).click()
+    _ = page.screenshot(path=artifacts / "selected-dark.png")
+    for label, key in [("Project", "project"), ("Kind", "type"), ("Last modified", "updated")]:
+        table.get_by_role("columnheader", name=label).get_by_role("button").click()
+        expect(page.locator("#hub-sort")).to_have_value(key)
+    rows.first.locator(".hub-list-date").click()
+    page.keyboard.press("Escape")
+    expect(selected).to_have_count(0)
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.locator(".hub-edit-heading h1")).to_have_text("Beacon")
+
+
+def test_double_click_list_metadata_opens_artifact(
+    live_app: RunningApp, page: Page, tmp_path: Path
+) -> None:
+    """Open the clicked row in List view even outside the name column."""
+    project = sorting_project(live_app, tmp_path)
+    page.goto(f"{live_app.url}/?project={project.id}")
+    page.get_by_role("button", name="List view").click()
+    row = page.locator("tbody tr").filter(has_text="Beacon")
+    row.locator(".hub-list-date").dblclick()
+    expect(page.locator(".hub-edit-heading h1")).to_have_text("Beacon")
+
+
+def test_mobile_library_footer_after_projects(
+    live_app: RunningApp, page: Page, artifacts: Path
+) -> None:
+    """Keep the server version below the entire project tree in both mobile libraries."""
+    store = ArtifactStore(live_app.store)
+    for project in ("Moon", "Mars", "Saturn", "Pluto"):
+        _ = store.create_project(project)
+    page.set_viewport_size({"width": 390, "height": 730})
+    page.goto(live_app.url)
+    for view in ("all", "designs"):
+        page.locator(f'[data-project="{view}"]').click()
+        version = page.locator("[data-server-version]")
+        expect(version).to_be_visible()
+        version.scroll_into_view_if_needed()
+        last = page.locator(".project-tree-row").last.bounding_box()
+        footer = version.bounding_box()
+        assert last and footer and last["y"] + last["height"] <= footer["y"]
+        _ = page.screenshot(path=artifacts / f"footer-{view}.png")
+        page.get_by_role("button", name="Pluto", exact=True).click()
+        expect(page.locator(".hub-heading h1")).to_have_text("Pluto")

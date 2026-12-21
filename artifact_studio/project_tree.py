@@ -75,15 +75,19 @@ class ProjectTree:
         self.store = store
         self.path = store.root / "project-tree.json"
 
-    def view(self, project_ids: list[str] | None = None) -> TreeView:
-        """Append newly discovered projects and omit stale project references on read."""
+    def document(self) -> TreeDocument:
+        """Read the complete hierarchy, including nodes retained for Trash recovery."""
         if self.path.is_symlink():
             raise ValueError("Project navigation cannot be a linked file.")
-        document = (
+        return (
             TreeDocument.model_validate_json(self.path.read_text())
             if self.path.exists()
             else TreeDocument()
         )
+
+    def view(self, project_ids: list[str] | None = None) -> TreeView:
+        """Append newly discovered projects and omit stale project references on read."""
+        document = self.document()
         ids = project_ids
         if ids is None:
             ids = [project.id for project in ArtifactStore(self.store).list_projects()]

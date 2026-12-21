@@ -466,6 +466,7 @@
   let presenterVoice=null,presenterVoiceLoading=null,notesGeneration=0;
   const noteVoiceHandles=new Map();
   const slideSources=new WeakMap(),interactiveInstances=new Map(),interactiveStates=new Map();
+  const interactiveSteps=new WeakMap();
   let enteringInteractiveFromNext=false,navigationQueue=Promise.resolve();
   const slideAnimations=new Map(),motionPreference=window.matchMedia?.('(prefers-reduced-motion: reduce)');
   let motionOverride=query.get('motion')==='1';
@@ -492,6 +493,10 @@
   const canvasObserver=new ResizeObserver(entries=>{for(const entry of entries)fitCanvas(entry.target);});
   for(const slot of document.querySelectorAll('.stage-slot'))canvasObserver.observe(slot);
   const pointer=document.createElement('div');pointer.className='laser-pointer';pointer.hidden=true;$('stage').append(pointer);
+  const nextHeading=$('presenter-next').previousElementSibling;
+  const revealCue=document.createElement('span');
+  revealCue.className='presenter-reveal-cue';
+  $('presenter-counter').after(revealCue);
   for(const [id,icon,label,show] of [
     ['previous','left','Previous slide',false],['next','right','Next slide',false],['notes-button','notes','Notes',false],['sources-button','sources','Sources',false],['present-button','present','Present',true],['audience-fullscreen','fullscreen','Fullscreen',false],
     ['end-presentation','close','End',true],['open-audience','present','Open audience window',true],['swap-displays','swap','Swap displays',false],['presenter-fullscreen','fullscreen','Fullscreen',false],
@@ -538,6 +543,7 @@
   function selectLayout(layout){
     presenterLayout.value=layout;
     $('presenter-view').dataset.layout=layout;
+    if(mode==='presenter')updateRevealCue();
     for(const slot of [$('presenter-current'),$('presenter-next')])fitCanvas(slot);
   }
   presenterLayout.addEventListener('change',()=>selectLayout(presenterLayout.value));
@@ -586,6 +592,7 @@
   function interactiveState(id,state,origin=null,relay=true){
     try{if(JSON.stringify(state).length>65536||!deck.slides.some(slide=>slide.id===id))return;}catch{return;}
     interactiveStates.set(id,state);
+    if(mode==='presenter'&&id===deck.slides[current]?.id)updateRevealCue();
     for(const [element,mounted] of interactiveInstances)if(element!==origin&&slideSources.get(element)?.index===deck.slides.findIndex(slide=>slide.id===id))mounted.updateState(state);
     if(relay)channel?.postMessage({kind:'interactive-state',slide_id:id,state});
   }
@@ -609,6 +616,7 @@
     if(motionOverride===value)return;
     motionOverride=value;
     for(const animation of slideAnimations.values()){
+      if(animation===slideAnimations.get($('presenter-next')))continue;
       animation.slide.classList.toggle('runtime-motion-on',value);
       animation.update(revealed,{build:animation.build,restart:value&&motionPreference?.matches&&revealed===0&&animation.build});
     }
@@ -620,7 +628,8 @@
     return new BuildAnimations(slide,{reducedMotion});
   }
   /** Keep the same slide DOM during builds so previously revealed chart lines stay still. */
-  function putSlide(element,index,build=true){
+  function putSlide(element,index,build=true,step=revealed){
+    const preview=element.id==='presenter-next';
     const item=deck.slides[index],frozen=alternativeFor(item);
     const interactive=frozen?frozen.interactive:item?.interactive_html;
     const html=frozen?'':item?.html||`<article class="slide runtime-empty"><h1>${emptyShow?'No slides to present.':'End.'}</h1></article>`;
@@ -650,10 +659,14 @@
         }
         element.firstElementChild.append(frame);
       }
-      if(interactive&&build){
+      if(interactive&&build&&!preview){
         const enterFinal=enteringInteractiveFromNext,mounted=mountInteractive(element.firstElementChild,interactive,{state:interactiveStates.get(item.id),enterFinal,onKey:interactiveKey,onClick:()=>{if(active&&!laser)navigate('next');},onState:state=>interactiveState(item.id,state,element)});
         mounted.ready.then(info=>{
           if(interactiveInstances.get(element)!==mounted)return;
+          if(info.seekable&&element.id==='presenter-current'){
+            interactiveSteps.set(mounted,info);
+            updateRevealCue();
+          }
           if(enterFinal&&info.steps>0&&info.seekable)interactiveState(item.id,{...(interactiveStates.get(item.id)||{}),step:info.step},element);
           else if(interactiveStates.has(item.id))mounted.updateState(interactiveStates.get(item.id));
         }).catch(()=>{});
@@ -662,8 +675,24 @@
     }
     if(frozen){slideAnimations.get(element)?.update(revealed,{build});return;}
     const slide=element.querySelector('.slide');if(!slide)return;
-    if(!slideAnimations.has(element))slideAnimations.set(element,presentationAnimation(slide));
-    slideAnimations.get(element).update(revealed,{build});
+    if(!slideAnimations.has(element))slideAnimations.set(element,preview?new BuildAnimations(slide,{reducedMotion:()=>true}):presentationAnimation(slide));
+    slideAnimations.get(element).update(step,{build});
+  }
+  /** Show the next click in all private layouts, including the notes-only layout. */
+  function updateRevealCue(){
+    const slide=deck.slides[current],mounted=interactiveInstances.get($('presenter-current'));
+    const info=interactiveSteps.get(mounted);
+    const total=info?.steps??buildsFor(slide);
+    const step=info?(interactiveStates.get(slide.id)?.step??info.step):revealed;
+    const more=!emptyShow&&Number.isInteger(step)&&step>=0&&step<total;
+    const cue=more?`Reveal ${step+1} of ${total}`:'';
+    const preview=more&&!mounted&&!alternativeFor(slide);
+    nextHeading.textContent=preview?cue:'Next slide';
+    revealCue.textContent=cue;
+    revealCue.hidden=!more||preview&&$('presenter-view').dataset.layout!=='notes';
+    const next=$('presenter-next-button');
+    next.title=cue||'Next slide';
+    next.setAttribute('aria-label',next.title);
   }
   /** Hidden previews must not run a second copy of an interactive slide. */
   function clearSlide(element){
@@ -694,11 +723,27 @@
     const ahead=nextBuildState(current,counts[current],1,counts,hidden).current;
     const signature=`${mode}/${current}/${revealed}/${emptyShow}/${ahead}/${deck.slides[current]?.html}/${deck.slides[current]?.interactive_html}`;
     if(signature!==stageSignature){
-      if(mode==='presenter'){clearSlide($('stage'));putSlide($('presenter-current'),emptyShow?-1:current);putSlide($('presenter-next'),!emptyShow&&ahead!==current?ahead:-1,false);}
+      if(mode==='presenter'){
+        clearSlide($('stage'));
+        putSlide($('presenter-current'),emptyShow?-1:current);
+        const previewBuild=!emptyShow&&revealed<counts[current]&&!alternativeFor(deck.slides[current]);
+        const previewIndex=previewBuild?current:!emptyShow&&ahead!==current?ahead:-1;
+        const previewSlide=deck.slides[previewIndex];
+        const previewSteps=previewSlide&&!alternativeFor(previewSlide)&&!previewSlide.interactive_html;
+        putSlide($('presenter-next'),previewIndex,!!previewSteps,previewBuild?revealed+1:0);
+      }
       else{clearSlide($('presenter-current'));clearSlide($('presenter-next'));putSlide($('stage'),emptyShow?-1:current);}
       stageSignature=signature;
     }
     $('stage').classList.toggle('blacked-out',blackout);document.body.classList.toggle('blackout',blackout);
+    const canvas=$('stage').querySelector('.runtime-slide-canvas');
+    if(canvas){
+      canvas.inert=blackout;
+      if(blackout)canvas.setAttribute('aria-hidden','true');
+      else canvas.removeAttribute('aria-hidden');
+    }
+    if(blackout)pointer.hidden=true;
+    if(mode==='presenter')updateRevealCue();
     const count=emptyShow?`0 / ${shownIndices(deck.slides).length}`:`${current+1} / ${deck.slides.length}`;for(const id of ['counter','presenter-counter','single-counter'])$(id).textContent=count;
     if(!isAudience){const announcement=emptyShow?'No slides to present.':`Slide ${current+1} of ${deck.slides.length}: ${deck.slides[current].title}`;if($('slide-announcement').textContent!==announcement)$('slide-announcement').textContent=announcement;}
     const before=nextBuildState(current,revealed,-1,counts,hidden),after=nextBuildState(current,revealed,1,counts,hidden);
