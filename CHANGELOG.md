@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.14.0](https://github.com/kaiketsu-labs/artifact-studio/compare/v0.13.2...v0.14.0) (2026-12-21)
+
+
+### Features
+
+* **studio:** add library trash, agent activity and step-aware review ([#307](https://github.com/kaiketsu-labs/artifact-studio/issues/307)) ([11061f4](https://github.com/kaiketsu-labs/artifact-studio/commit/11061f47fac35a574f954ed47e2ac1afc1090865))
+* **studio:** offer private presenter layouts and show agent disconnect notices ([#309](https://github.com/kaiketsu-labs/artifact-studio/issues/309)) ([7d038ac](https://github.com/kaiketsu-labs/artifact-studio/commit/7d038acadd920e7510596783087cef6fe3e513bd))
+
+
+### Bug Fixes
+
+* **deps:** bump astral-sh/uv from 0.13.10 to 0.14.0 ([1f52cf6](https://github.com/kaiketsu-labs/artifact-studio/commit/1f52cf6507d514dce5be3f866da1e99ffbeea877))
+* **deps:** bump lxml from 6.1.3 to 6.2.0 in the python-compatible group ([#283](https://github.com/kaiketsu-labs/artifact-studio/issues/283)) ([8d7fbfb](https://github.com/kaiketsu-labs/artifact-studio/commit/8d7fbfb2b9cfaa13715196062725712f0a7c4f61))
+* **deps:** bump the npm-compatible group across 1 directory with 5 updates ([0915fec](https://github.com/kaiketsu-labs/artifact-studio/commit/0915fecac690c622bbb1fee9f26492e3abfb504e))
+* **deps:** bump the python-compatible group across 1 directory with 12 updates ([14c6c14](https://github.com/kaiketsu-labs/artifact-studio/commit/14c6c1402c6021da0348f2df7cb0165e96a59f3d))
+* **deps:** integrate Python package updates ([#306](https://github.com/kaiketsu-labs/artifact-studio/issues/306)) ([369d841](https://github.com/kaiketsu-labs/artifact-studio/commit/369d8412ad3d6b382508bb84ea005f403c025dd6))
+* **deps:** integrate Python, Docker, editor and CI updates ([ec9e346](https://github.com/kaiketsu-labs/artifact-studio/commit/ec9e346a8a6b1b287763a6aca7d2c74fa249a768))
+* **deps:** integrate Python, Docker, editor and CI updates ([#310](https://github.com/kaiketsu-labs/artifact-studio/issues/310)) ([ec9e346](https://github.com/kaiketsu-labs/artifact-studio/commit/ec9e346a8a6b1b287763a6aca7d2c74fa249a768))
+* **deps:** integrate the CodeMirror updates ([#304](https://github.com/kaiketsu-labs/artifact-studio/issues/304)) ([e42d57d](https://github.com/kaiketsu-labs/artifact-studio/commit/e42d57dde7caa33ce23fde4b086d172c7d4f1b6e))
+
 ## [0.13.2](https://github.com/kaiketsu-labs/artifact-studio/compare/v0.13.1...v0.13.2) (2026-11-30)
 
 
