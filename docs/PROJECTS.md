@@ -5,8 +5,8 @@ Open **Menu → Export presentation…** for HTML/PDF audience files. Its **Edit
 | Format | Purpose | Included |
 | --- | --- | --- |
 | `.artifact-studio.zip` | Continue editing later or elsewhere | Current slides and order, hidden flags, assets, themes, brief attachments, context documents, speaker notes, chat history and replies, approvals, unread markers, revision history, legacy delivery settings, previously saved unsent comments and unfinished browser/presenter note drafts. |
-| `.html` | Share or present an audience version offline | All slides, local images and fonts, CSS animations and interactive reveal steps. Normal navigation skips hidden slides; they remain available through See all slides. No private notes, chats or agent explanations. |
-| PDF | Distribute a static audience version | Every slide, including hidden slides, with reveal steps visible. No private notes or chats. |
+| `.html` | Share or present an audience version offline | Visible slides, local images and fonts, CSS animations and interactive reveal steps. Opt in to include hidden slides. No private notes, chats or agent explanations. |
+| PDF | Distribute a static audience version | Visible slides by default, with reveal steps shown. Opt in to include hidden slides. No private notes or chats. |
 
 ## Save and reopen a project
 
@@ -28,7 +28,7 @@ The versioned archive contains `project.json` and a hashed `files/` inventory. L
 
 Use the square-and-arrow **Share** action on an artifact card, in its header, or in the presentation toolbar. Open a project in the library to share all its artifacts as a ZIP.
 
-When a presentation is included, select **HTML** or **PDF** first. HTML is one offline file with local assets, animations and interactions. PDF is a rendered document containing every slide, including hidden slides. One format applies to all presentations in a project ZIP; other artifacts retain their original format or complete multi-file bundle. Project folders have readable, unique names.
+When a presentation is included, select **HTML** or **PDF** first. HTML is one offline file with local assets, animations and interactions. PDF renders the selected slides as static pages. Both formats start with visible slides only. Review the count and choose **Include hidden slides** if the recipient should receive those too. One format applies to all presentations in a project ZIP; other artifacts retain their original format or complete multi-file bundle. Project folders have readable, unique names.
 
 Choose **Share…** to open the operating system’s share sheet with the prepared file attached, like sharing from an iPhone. The OS chooses available apps: Teams, Mail, Messages and others appear when installed and registered for that content. Artifact Studio does not manage a fixed list of destinations. The browser needs Web Share file support and a secure context (HTTPS or localhost). It checks the actual file type before offering native sharing.
 

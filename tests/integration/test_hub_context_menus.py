@@ -301,3 +301,51 @@ def test_restore_and_empty_trash(
             page.get_by_role("button", name="Trash", exact=True).click()
             expect(dialog.get_by_text("Trash is empty.")).to_be_visible()
     assert source.is_file()
+
+
+def test_trash_identifies_paths_and_restores_the_required_folder_first(
+    live_app: RunningApp, page: Page, tmp_path: Path, artifacts: Path
+) -> None:
+    """Distinguish duplicate names in both dialogs and recover the named parent separately."""
+    from artifact_studio.artifacts import ArtifactStore
+    from artifact_studio.library_trash import Removal, move
+
+    store = live_app.store
+    registry = ArtifactStore(store)
+    tree = ProjectTree(store)
+    source = tmp_path / "Moon.md"
+    _ = source.write_text("# Moon")
+    folder = str(tree.create_folder("Observatory", tree.view().content_hash)["id"])
+    for name in ("Research", "Planning"):
+        project = registry.create_project(name)
+        if name == "Research":
+            _ = tree.move_project(project.id, tree.view().content_hash, folder)
+        item = registry.register_artifact(project.id, "Moon", source, source.name)
+        move(store, Removal(kind="artifact", id=item.id))
+    move(store, Removal(kind="folder", id=folder, expected_hash=tree.view().content_hash))
+    page.goto(live_app.url)
+    trash = page.get_by_role("button", name="Trash", exact=True)
+    trash.click()
+    dialog = page.get_by_role("dialog")
+    source_path = "Library / Observatory / Research"
+    for selector in (".hub-trash-items", ".hub-trash-summary"):
+        listing = dialog.locator(selector)
+        expect(listing).to_contain_text(source_path)
+        expect(listing).to_contain_text("Library / Planning")
+        expect(listing.locator("time")).to_have_count(4)
+        _ = page.screenshot(path=artifacts / f"{selector[1:]}.png")
+        if selector == ".hub-trash-items":
+            dialog.get_by_role("button", name="Empty Trash…").click()
+    dialog.get_by_role("button", name="Cancel").click()
+    trash.click()
+    expect(
+        dialog.get_by_role("button", name="Restore Moon from Library / Planning")
+    ).to_be_visible()
+    dialog.get_by_role("button", name=re.compile("Restore Observatory .* first for Moon")).click()
+    restore = dialog.get_by_role("button", name=f"Restore Moon from {source_path}")
+    expect(restore).to_be_focused()
+    restore.click()
+    expect(page.locator(".hub-card-title").filter(has_text="Moon")).to_have_count(1)
+    assert [item.project_title for item in registry.list_artifacts() if item.title == "Moon"] == [
+        "Research"
+    ]

@@ -203,6 +203,12 @@
     return {
       refresh,
       revealComposer,
+      closeChatDrawer() {
+        if (!compact() || !compactChatOpen) return false;
+        compactChatOpen = false;
+        apply();
+        return true;
+      },
       enterView() { if (workspace && right && !workspace.classList.contains('is-empty') && !workspace.classList.contains('is-sorter')) { state.focus = true; apply(); } },
       exitView() { state.focus = false; apply(); },
       openChat() {

@@ -194,14 +194,64 @@
         });
       }).catch(reason => { if (dialog.open) { error.textContent = reason.message; error.hidden = false; } });
     }
+    const roleNames = {view:'Can view',comment:'Can comment',edit:'Can edit'};
+    function roleControl(item, access, row) {
+      const select = form.elements.role.cloneNode(true);
+      select.removeAttribute('name');
+      select.value = item.role;
+      select.setAttribute('aria-label', 'Access for ' + item.email);
+      const confirm = document.createElement('div');
+      confirm.className = 'studio-role-confirm';
+      confirm.hidden = true;
+      const summary = document.createElement('span');
+      const save = document.createElement('button'), cancel = document.createElement('button');
+      save.textContent = 'Confirm'; cancel.textContent = 'Cancel';
+      save.type = cancel.type = 'button';
+      confirm.append(summary, cancel, save);
+      const reset = () => { select.value = item.role; confirm.hidden = true; select.focus(); };
+      cancel.onclick = reset;
+      const apply = async () => {
+        const role = select.value;
+        const controls = row.querySelectorAll('button, select');
+        controls.forEach(control => control.disabled = true);
+        error.hidden = true; notice.textContent = '';
+        try {
+          await scopedRequest(workspaceAPI + '/access/' + encodeURIComponent(item.id) + '/role',
+            {kind, resource:id, expected:item.role, role});
+          if (form.elements.email.value.trim().toLowerCase() === item.email) output.hidden = true;
+          notice.textContent = item.email + ' · ' + roleNames[role];
+          await loadAccess();
+        } catch (reason) {
+          controls.forEach(control => control.disabled = false);
+          reset(); error.textContent = reason.message; error.hidden = false;
+        }
+      };
+      save.onclick = apply;
+      select.onchange = () => {
+        if (select.value === item.role) { reset(); return; }
+        const rank = role => Object.keys(roleNames).indexOf(role);
+        const pending = access.invitations.some(link => link.email === item.email);
+        const inherited = access.grants.some(grant => grant.inherited && grant.email === item.email && rank(grant.role) > rank(select.value));
+        if (!pending && !inherited && rank(select.value) < rank(item.role)) { void apply(); return; }
+        summary.textContent = `Change access for ${item.email} to “${roleNames[select.value]}” for ${title}?`
+          + (pending ? ' This also cancels the pending link.' : '')
+          + (inherited ? ' Higher access from a parent will still apply.' : '');
+        confirm.hidden = false;
+      };
+      row.append(select, confirm);
+    }
+    let accessVersion = 0;
     async function loadAccess() {
+      const version = ++accessVersion;
       const query = new URLSearchParams({kind, resource: id});
       const access = await scopedRequest(workspaceAPI + '/access?' + query);
+      if (version !== accessVersion || !dialog.open) return;
       const list = manage.querySelector('.studio-access-list');
       const rows = [...access.grants, ...access.invitations.map(item => ({...item, pending: true}))];
       list.replaceChildren(...rows.map(item => {
         const row = document.createElement('div'), label = document.createElement('span'), button = document.createElement('button');
-        label.textContent = item.email + ' · ' + ({view:'Can view',comment:'Can comment',edit:'Can edit'}[item.role]) + (item.pending && item.expires === 0 ? ' · No expiry' : '');
+        const direct = !item.pending && !item.inherited;
+        label.textContent = item.email + (direct ? '' : ' · ' + roleNames[item.role]) + (item.pending && item.expires === 0 ? ' · No expiry' : '');
         button.textContent = item.inherited ? 'Manage parent' : item.pending ? 'Cancel link' : 'Remove';
         button.type = 'button';
         button.addEventListener('click', async () => {
@@ -214,7 +264,9 @@
           try { await scopedRequest(workspaceAPI + '/access/' + encodeURIComponent(item.id) + '/revoke', {kind,resource:id}); await loadAccess(); }
           catch (reason) { error.textContent=reason.message;error.hidden=false;button.disabled=false; }
         });
-        row.append(label, button);
+        row.append(label);
+        if (direct) roleControl(item, access, row);
+        row.append(button);
         return row;
       }));
       if (!rows.length) list.textContent = 'Only you have access.';
@@ -270,8 +322,17 @@
     document.body.append(dialog);
     dialog.showModal();
   }
-  /** Accept a new link from the normal library, before opening its scoped resource. */
-  function showJoin(session, token) {
+  function openScope(scope) {
+    const query = new URLSearchParams();
+    if (scope.kind === 'project' || scope.kind === 'artifact') query.set(scope.kind, scope.resource);
+    root.location.replace(root.ArtifactSession.home(scope.workspace) + (query.size ? '?' + query : ''));
+  }
+  /** Reopen existing access without replaying the invitation or changing a role. */
+  async function showJoin(session, token) {
+    const hash = root.location.hash;
+    const existing = await scopedRequest('/api/invitations/resolve', {token}).catch(() => null);
+    if (hash !== root.location.hash) return;
+    if (existing?.workspace) { openScope(existing); return; }
     if (document.querySelector('.studio-join[open]')) return;
     const dialog = document.createElement('dialog');
     dialog.className = 'studio-share studio-join';
@@ -286,10 +347,7 @@
       const error = dialog.querySelector('[role="alert"]');
       submit.disabled = true; error.hidden = true;
       try {
-        const scope = await scopedRequest('/api/invitations/accept', {token});
-        const query = new URLSearchParams();
-        if (scope.kind === 'project' || scope.kind === 'artifact') query.set(scope.kind, scope.resource);
-        root.location.replace(root.ArtifactSession.home(scope.workspace) + (query.size ? '?' + query : ''));
+        openScope(await scopedRequest('/api/invitations/accept', {token}));
       } catch (reason) {
         error.textContent = reason.message; error.hidden = false; submit.disabled = false;
       }

@@ -34,7 +34,7 @@ class ShareInput(StrictModel):
     scope: Literal["artifact", "project"]
     id: str = Field(min_length=1, max_length=200)
     format: ShareFormat | None = None
-    include_hidden: bool = True
+    include_hidden: bool = False
     slide_ids: list[str] | None = Field(default=None, min_length=1, max_length=100)
     expected_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 

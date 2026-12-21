@@ -1,6 +1,6 @@
 {
   "fixture": "Original fictional Studio Blue presentation",
-  "captured_at": "2026-11-03T22:17:47.676357+00:00",
+  "captured_at": "2026-12-21T16:19:30.859329+00:00",
   "native_share": "Simulated API availability; only web UI is captured",
   "screenshots": {
     "docs/assets/sharing.png": {
@@ -8,24 +8,32 @@
         "width": 1440,
         "height": 1000
       },
-      "captured_at": "2026-11-03T22:17:47.131292+00:00",
-      "sha256": "3b02da0846bf8ebecb849797b2de5bd539a94270c54359610287f34f2269b02b"
+      "captured_at": "2026-12-21T16:19:30.539356+00:00",
+      "sha256": "549c2472f1f84c493c1963518b452cf3b47c53ca9eb524a07f8cdc00419bf553"
     },
     "docs/screenshots/sharing-mobile.png": {
       "viewport": {
         "width": 390,
         "height": 844
       },
-      "captured_at": "2026-11-03T22:17:47.228784+00:00",
-      "sha256": "b253de47234ea2e67e4f43117d9590c293ac9fa61a870492893e9c79495407f7"
+      "captured_at": "2026-12-21T16:19:30.574593+00:00",
+      "sha256": "3ca9a339e62798ec833b8834cd9c39f670e95ba1302ea7788fc1c8f6520eaaba"
     },
     "docs/screenshots/sharing-fallback.png": {
       "viewport": {
         "width": 1440,
         "height": 1000
       },
-      "captured_at": "2026-11-03T22:17:47.676211+00:00",
-      "sha256": "fb6cf5954793706efafbdb0bcc64d336dd269f7f8a4fb04ee9a271daef74eb5b"
+      "captured_at": "2026-12-21T16:19:30.788593+00:00",
+      "sha256": "3a14885516a0fbff72fd0057c89a4683a94ac9668c04aa6610d4acd516aaf989"
+    },
+    "docs/assets/pdf-hidden-slides.png": {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "captured_at": "2026-12-21T16:19:30.859289+00:00",
+      "sha256": "6651b2d66c0bd47cdbfbde80ed03dc3f74b720b007680afa74ec280f809ad6a0"
     }
   }
 }

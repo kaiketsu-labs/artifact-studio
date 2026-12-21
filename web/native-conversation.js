@@ -202,7 +202,9 @@
         const stale = message => Object.assign(new Error(message), {status: 409, stale: true});
         const key = `${endpoint}/${requestId}`;
         const previous = pendingRequests.get(key);
-        if (!previous && forAgent && !assigned) throw new Error('Connect your agent or turn off the robot icon to send to Shared chat.');
+        if (!previous && forAgent && !assigned) {
+          throw Object.assign(new Error('Connect your agent to send this request.'), {agentRequired: true});
+        }
         // Shared discussion follows the slide ID, while edits and selected objects keep their revision.
         const discussion = slideId && !target && !editIntent && !assigned && channel === 'shared';
         if (!previous && !discussion && !proposal && !contentHash) throw stale(staleArtifact);

@@ -18,6 +18,53 @@ pytestmark = [
 ]
 
 
+def test_pointer_blackout_and_private_reveal_preview(page: Page, live_app: RunningApp) -> None:
+    """Keep the audience blacked out and show only the upcoming reveal in presenter view."""
+    deck = live_app.store.read(DECK_ID)
+    deck.slides[0].html = (
+        '<article class="slide"><h1>Overview</h1><p data-build="1">First</p>'
+        '<p data-build="2">Second</p></article>'
+    )
+    deck.slides[1].html = (
+        '<article class="slide"><h1>Present with confidence</h1>'
+        '<p data-build="1">Not yet visible</p></article>'
+    )
+    live_app.store.write(DECK_ID, deck)
+    page.add_init_script("delete window.getScreenDetails; window.open = () => null;")
+    page.goto(f"{live_app.url}/decks/{DECK_ID}/index.html?present=1")
+    blackout = page.locator("#single-blackout")
+    blackout.click()
+    page.mouse.move(50, 50)
+    expect(page.locator(".single-controls")).to_have_css("opacity", "0")
+    expect(page.get_by_role("heading", name="Overview")).to_have_count(0)
+    page.keyboard.press("Tab")
+    expect(page.locator(".single-controls")).to_have_css("opacity", "1")
+    blackout.click()
+    expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+    page.locator("#show-presenter").click()
+    heading = page.locator(".presenter-side > h2")
+    expect(heading).to_have_text("Reveal 1 of 2")
+    expect(page.locator('#presenter-current [data-build="1"]')).to_have_attribute(
+        "aria-hidden", "true"
+    )
+    expect(page.locator('#presenter-next [data-build="1"]')).not_to_have_attribute(
+        "aria-hidden", "true"
+    )
+    expect(page.locator('#presenter-next [data-build="2"]')).to_have_attribute(
+        "aria-hidden", "true"
+    )
+    page.locator("#presenter-layout").select_option("notes")
+    expect(page.locator(".presenter-reveal-cue")).to_be_visible()
+    page.locator("#presenter-next-button").click()
+    expect(page.locator(".presenter-reveal-cue")).to_have_text("Reveal 2 of 2")
+    page.locator("#presenter-layout").select_option("split")
+    expect(heading).to_have_text("Reveal 2 of 2")
+    page.locator("#presenter-next-button").click()
+    expect(heading).to_have_text("Next slide")
+    expect(page.locator("#presenter-next h1")).to_have_text("Present with confidence")
+    expect(page.locator("#presenter-next p")).to_have_attribute("aria-hidden", "true")
+
+
 @pytest.mark.parametrize("display_access", ["unsupported", "denied"])
 @pytest.mark.parametrize("window_host", ["editor", "standalone"])
 def test_presenter_click_opens_synchronized_audience_without_display_access(

@@ -59,7 +59,7 @@
     const query = search.trim().toLocaleLowerCase();
     return artifacts.filter(item => (projectIds?projectIds.includes(item.project_id):project === 'all' || item.project_id === project) && (kind === 'all' || kindOf(item) === kind) && `${item.title} ${item.project_title || ''} ${item.entrypoint || ''}`.toLocaleLowerCase().includes(query));
   }
-  const sortLabels={starred:'Starred first',name:'Name',updated:'Last changed',created:'Created',type:'File type'};
+  const sortLabels={starred:'Starred first',name:'Name',updated:'Last changed',created:'Created',type:'File type',project:'Project'};
   const names=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
   /** Group by the entrypoint's file format, keeping slide decks together. */
   function artifactType(item) {
@@ -77,6 +77,7 @@
     return [...artifacts].sort((a,b)=>{
       if(by==='starred' && !!a.starred!==!!b.starred)return a.starred?-1:1;
       if(by==='name')return sign*title(a,b);
+      if(by==='project')return sign*names.compare(a.project_title || '',b.project_title || '') || title(a,b);
       if(by==='type')return sign*names.compare(artifactType(a).label,artifactType(b).label) || title(a,b);
       const first=Date.parse(a[by==='created'?'created_at':'updated_at']),second=Date.parse(b[by==='created'?'created_at':'updated_at']);
       if(!Number.isFinite(first) || !Number.isFinite(second))return Number.isFinite(first)?-1:Number.isFinite(second)?1:title(a,b);
@@ -179,13 +180,15 @@
   let sort=validSort(null);
   try{sort=validSort(JSON.parse(root.localStorage.getItem('artifact-studio:library-sort')));}catch{}
   let libraryView='grid';
+  const selectedRows=new Set();
+  let listAnchor=null,listFocus=null;
   try{if(root.localStorage.getItem(libraryViewKey)==='list')libraryView='list';}catch{}
   const collapsedFolders=new Set();
   try{for(const id of JSON.parse(root.localStorage.getItem('artifact-studio:collapsed-folders') || '[]'))if(typeof id==='string')collapsedFolders.add(id);}catch{}
   let treeBusy=false;
   const previewUpdates=root.SlidePreviewUpdates.create({onChange:()=>{syncAutoUpdate();if(previewUpdates.enabled)void refresh();}});
   const drafts=new Map(), attachments=new Map(), sending=new Set(),discardedVoiceSegments=new Set();
-  let importFiles=[],toastTimer,refreshing=false,regionStart=null,exportUrl=null,previewImport=null,properties=null,inspectorSelector=null,inspectorRect=null,voiceRecordingBase=null,feedbackVoiceHandle=null,modalEpoch=0;
+  let toastTimer,refreshing=false,regionStart=null,exportUrl=null,previewImport=null,properties=null,inspectorSelector=null,inspectorRect=null,voiceRecordingBase=null,feedbackVoiceHandle=null,modalEpoch=0;
   const voice=root.SlideVoice.create({onIdle:input=>{if(input?.id==='hub-feedback-text')voiceRecordingBase=null;lockComposer();if(state.newRevision && previewUpdates.enabled)void refresh();}});
   const workspacePanels=root.WorkspacePanels.create({doc,view:root,storage:root.localStorage,kind:'hub',onViewChange:()=>syncSelection()});
   const sharing=root.ArtifactSharing.create({doc,view:root});
@@ -409,9 +412,14 @@
     if(mode==='view')return action('clean-view');
     if(mode==='comment'&&canComment(state.detail)){workspacePanels.openChat();doc.getElementById('hub-feedback-text')?.focus();}
   }
-  async function copyArtifactLink(item){
-    const url=new URL(studioHome,root.location.href);url.searchParams.set(item.legacy_deck_id?'deck':'artifact',item.legacy_deck_id || item.id);
-    await root.navigator.clipboard.writeText(url.href);toast('Artifact link copied.');
+  async function copyArtifactLinks(items){
+    const links=items.map(item=>{
+      const url=new URL(studioHome,root.location.href);
+      url.searchParams.set(item.legacy_deck_id?'deck':'artifact',item.legacy_deck_id || item.id);
+      return url.href;
+    });
+    await root.navigator.clipboard.writeText(links.join('\n'));
+    toast(links.length===1?'Artifact link copied.':`Copied ${links.length} links. Access is unchanged.`);
   }
   async function presentArtifact(item){
     const session=await root.ArtifactSession.get();
@@ -432,7 +440,11 @@
     if(canManageWorkspace())commands.push({separator:true},menuCommand('Move to project','folder',()=>moveDialog(id)));
     const opener=anchor.matches('button')?anchor:anchor.querySelector('.hub-card-open,.hub-list-open');
     commands.push(menuCommand(shareFileLabel('Share'),'share',()=>shareArtifact(id,opener)));
-    commands.push(menuCommand('Copy link','copy',()=>copyArtifactLink(item)));
+    commands.push(menuCommand('Copy link','copy',()=>copyArtifactLinks([item])));
+    if(libraryView==='list' && selectedRows.size>1 && selectedRows.has(id)){
+      const selected=filteredArtifacts().filter(entry=>selectedRows.has(entry.id));
+      commands.push(menuCommand(`Copy ${selected.length} selected links`,'copy',()=>copyArtifactLinks(selected)));
+    }
     if(!sharedEditor)commands.push({separator:true},menuCommand('Agent context','code',()=>contextDialog({artifactId:id})));
     if(canManageWorkspace())commands.push({separator:true},menuCommand('Move to Trash','trash',()=>
       confirmTrash(item.legacy_deck_id?'presentation':'artifact',id,item.title),{danger:true}));
@@ -468,11 +480,13 @@
     if(id===state.active && !artifactEditor.finish())return;
     const item=id===state.active?state.detail:state.artifacts.find(item=>item.id===id);
     if(!item)return;
-    await sharing.open({scope:'artifact',id:item.id,title:item.title,kind:kindOf(item),presentation:!!item.legacy_deck_id,expected_hash:item.content_hash,bundle:fileRecords(item).length>1},opener);
+    await sharing.open({scope:'artifact',id:item.id,title:item.title,kind:kindOf(item),presentation:!!item.legacy_deck_id,expected_hash:item.content_hash,bundle:fileRecords(item).length>1,slideCount:item.slide_count,hiddenCount:item.hidden_slide_count},opener);
   }
   async function shareProject(id,opener) {
     const item=selectedProject(id),children=state.artifacts.filter(item=>item.project_id===id);
-    if(canShareProject(item))await sharing.open({scope:'project',id,title:item.title,count:children.length,presentation:children.some(item=>item.legacy_deck_id)},opener);
+    if(canShareProject(item))await sharing.open({scope:'project',id,title:item.title,count:children.length,presentation:children.some(item=>item.legacy_deck_id),
+      slideCount:children.reduce((sum,child)=>sum+(child.slide_count||0),0),
+      hiddenCount:children.reduce((sum,child)=>sum+(child.hidden_slide_count||0),0)},opener);
   }
 
   async function api(path, body) {
@@ -536,9 +550,8 @@
   function visibleItems() {
     return state.project==='designs'?filterDesigns(state.designs,state.search):filteredArtifacts();
   }
-  function resultCount() {
-    const count=visibleItems().length;
-    return `${count} ${state.project==='designs'?'design':'artifact'}${count===1?'':'s'}`;
+  function resultCount(count=visibleItems().length) {
+    return `${count} ${state.project==='designs'?'design':'artifact'}${count===1?'':'s'}${selectedRows.size?` · ${selectedRows.size} selected`:''}`;
   }
   function designCards(){return designLibrary.cards(visibleItems(),state.search);}
   function reverseSortLabel() {
@@ -583,11 +596,63 @@
     if(hubMenu.isOpen()){deferredLibraryRefresh=true;return;}
     const focused=doc.activeElement,artifact=focused?.dataset.artifact,tree=focused?.closest('[data-tree-node]')?.dataset.treeNode,main=focused?.matches('.hub-main');
     const view=focused?.closest('.hub-view-control')?focused.dataset.view:null;
+    const row=focused?.matches('tr[data-drag-artifact]')?focused.dataset.dragArtifact:null;
     library();
     const target=artifact?doc.querySelector(`[data-artifact="${CSS.escape(artifact)}"]`):tree?doc.querySelector(`[data-tree-node="${CSS.escape(tree)}"] .project-tree-open`):view?doc.querySelector(`[data-action="library-view"][data-view="${CSS.escape(view)}"]`):main?doc.querySelector('.hub-main'):null;
-    target?.focus({preventScroll:true});
+    (row?doc.querySelector(`tr[data-drag-artifact="${CSS.escape(row)}"]`):target)?.focus({preventScroll:true});
   }
   hubMenu.panel.addEventListener('toggle',()=>{if(!hubMenu.isOpen()&&deferredLibraryRefresh&&!state.active&&!state.designActive)refreshLibraryAfterMenu();});
+  function listHeader(column,label,by){
+    const active=sort.by===by,direction=sort.direction==='asc'?'ascending':'descending';
+    return `<th scope="col" class="hub-list-${column}" ${active?`aria-sort="${direction}"`:''}>
+      <button type="button" data-sort-column="${by}">${label}${active?icon(sort.direction==='asc'?'up':'down'):''}</button></th>`;
+  }
+  /** Select against the displayed order, keeping the anchor stable while extending a range. */
+  function selectListRow(row,event){
+    const rows=[...row.parentElement.rows],index=row.sectionRowIndex;
+    const id=row.dataset.dragArtifact,anchor=rows.findIndex(entry=>entry.dataset.dragArtifact===listAnchor);
+    const toggle=event.metaKey || event.ctrlKey || event.key===' ';
+    if(!toggle || event.key==='Escape')selectedRows.clear();
+    if(event.key==='Escape')listAnchor=null;
+    else if(toggle && event.key==='a')rows.forEach(entry=>selectedRows.add(entry.dataset.dragArtifact));
+    else if(event.shiftKey && anchor!==-1){
+      for(const entry of rows.slice(Math.min(anchor,index),Math.max(anchor,index)+1))selectedRows.add(entry.dataset.dragArtifact);
+    }else{
+      listAnchor=id;
+      if(toggle && selectedRows.has(id))selectedRows.delete(id);
+      else selectedRows.add(id);
+    }
+    listFocus=id;
+    for(const entry of rows){
+      entry.tabIndex=entry===row?0:-1;
+      entry.setAttribute('aria-selected',String(selectedRows.has(entry.dataset.dragArtifact)));
+    }
+    doc.getElementById('hub-result-count').textContent=resultCount(rows.length);
+    row.focus();
+  }
+  content.addEventListener('click',event=>{
+    const row=event.target.closest('.hub-artifact-table tbody tr');
+    if(!row || event.target.closest('button') && !(isAdditive(event) && event.target.closest('.hub-list-open')))return;
+    event.stopPropagation();
+    selectListRow(row,event);
+    if(event.detail===2 && !isAdditive(event))row.querySelector('.hub-list-open').click();
+  });
+  content.addEventListener('keydown',event=>{
+    const row=event.target.closest('.hub-artifact-table tbody tr');
+    if(!row || event.altKey || event.defaultPrevented)return;
+    const rows=row.parentElement.rows,index=row.sectionRowIndex;
+    const next={ArrowDown:index+1,ArrowUp:index-1,Home:0,End:rows.length-1};
+    if(Object.hasOwn(next,event.key)){
+      event.preventDefault();
+      if(event.shiftKey && !listAnchor)listAnchor=row.dataset.dragArtifact;
+      selectListRow(rows[next[event.key]] || row,event);
+    }else if(event.target===row){
+      if(event.key==='Enter')row.querySelector('.hub-list-open').click();
+      else if([' ','Escape'].includes(event.key) || ((event.metaKey || event.ctrlKey) && event.key==='a'))selectListRow(row,event);
+      else return;
+      event.preventDefault();
+    }
+  });
   /** Render compact rows using the same artifact identifiers and actions as cards. */
   function artifactList(items) {
     const rows=items.map(item=>{
@@ -596,7 +661,7 @@
       const kindLabel=escape(['presentation','html','md','image','file'].includes(type.key)?kind.singular:type.label);
       const timestamp=Date.parse(item.updated_at);
       const date=Number.isFinite(timestamp)?`<time datetime="${escape(item.updated_at)}" title="${escape(modifiedTimestamp.format(timestamp))}">${escape(modifiedDate.format(timestamp))}</time>`:'<span aria-label="Unknown">—</span>';
-      return `<tr draggable="${canManageWorkspace()}" data-drag-artifact="${id}">
+      return `<tr tabindex="${item.id===listFocus?0:-1}" aria-selected="${selectedRows.has(item.id)}" draggable="${canManageWorkspace()}" data-drag-artifact="${id}">
         <td class="hub-list-name">
           <button type="button" class="hub-list-open" data-artifact="${id}" aria-describedby="${statusId}" aria-label="Open ${title}" title="${title}">
             ${icon(kind.icon)}<span class="hub-list-title">${title}</span>
@@ -614,13 +679,22 @@
       </tr>`;
     }).join('');
     return `<table class="hub-artifact-table" aria-label="Artifacts">
-      <thead><tr><th scope="col" class="hub-list-name">Name</th><th scope="col" class="hub-list-kind">Kind</th><th scope="col" class="hub-list-project">Project</th><th scope="col" class="hub-list-date">Last modified</th><th scope="col" class="hub-list-actions"><span class="sr-only">Actions</span></th></tr></thead>
+      <thead><tr>${listHeader('name','Name','name')}${listHeader('kind','Kind','type')}${listHeader('project','Project','project')}${listHeader('date','Last modified','updated')}<th scope="col" class="hub-list-actions"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
   }
   function cards() {
+    if(state.project==='designs' || libraryView!=='list'){
+      selectedRows.clear();listAnchor=listFocus=null;
+    }
     if(state.project==='designs')return designCards();
     const items=filteredArtifacts();
+    if(libraryView==='list'){
+      const visible=new Set(items.map(item=>item.id));
+      for(const id of selectedRows)if(!visible.has(id))selectedRows.delete(id);
+      if(!visible.has(listAnchor))listAnchor=null;
+      if(!visible.has(listFocus))listFocus=items[0]?.id;
+    }
     if(!items.length){
       const filtered=!!state.search||state.kind!=='all';
       const hint=filtered?'Try another search or format.':canManageWorkspace()?'Use Import to add files.':'';
@@ -649,7 +723,8 @@
     const designs=state.project==='designs';
     for(const node of doc.querySelectorAll('.hub-top-actions [data-design-action]'))node.hidden=!designs;
     for(const node of doc.querySelectorAll('.hub-top-actions [data-action="new-project"],.hub-top-actions [data-action="import"],.hub-top-actions [data-action="context"]'))node.hidden=designs;
-    content.innerHTML=`<div class="hub-layout">${sidebar()}<main class="hub-main" tabindex="0" aria-label="Artifact library"><header class="hub-heading"><div><h1>${escape(projectTitle(state.project))}</h1><p id="hub-result-count" class="hub-heading-count">${resultCount()}</p></div>${designs?'<div class="design-library-controls">':''}<label class="hub-search">${icon('search')}<input type="search" id="hub-search" placeholder="Search ${designs?'designs':'artifacts'}…" aria-label="Search ${designs?'designs':'artifacts'}" value="${escape(state.search)}"></label>${designs?designLibrary.importControl()+'</div>':''}</header><div class="hub-library-toolbar" ${designs?'hidden':''}><nav class="hub-chips" aria-label="Artifact formats">${[['all',{label:'All',icon:'grid'}],...Object.entries(kinds)].map(([key,kind])=>`<button type="button" data-kind="${key}" aria-pressed="${state.kind===key}">${key==='all'?'':icon(kind.icon)}${kind.label}</button>`).join('')}</nav><div class="hub-library-controls">${viewControl()}${sortControl()}</div></div><div id="hub-grid" class="${libraryResultsClass()}">${cards()}</div></main></div>`;
+    content.innerHTML=`<div class="hub-layout">${sidebar()}<main class="hub-main" tabindex="0" aria-label="Artifact library"><header class="hub-heading"><div><h1>${escape(projectTitle(state.project))}</h1><p id="hub-result-count" class="hub-heading-count" aria-live="polite"></p></div>${designs?'<div class="design-library-controls">':''}<label class="hub-search">${icon('search')}<input type="search" id="hub-search" placeholder="Search ${designs?'designs':'artifacts'}…" aria-label="Search ${designs?'designs':'artifacts'}" value="${escape(state.search)}"></label>${designs?designLibrary.importControl()+'</div>':''}</header><div class="hub-library-toolbar" ${designs?'hidden':''}><nav class="hub-chips" aria-label="Artifact formats">${[['all',{label:'All',icon:'grid'}],...Object.entries(kinds)].map(([key,kind])=>`<button type="button" data-kind="${key}" aria-pressed="${state.kind===key}">${key==='all'?'':icon(kind.icon)}${kind.label}</button>`).join('')}</nav><div class="hub-library-controls">${viewControl()}${sortControl()}</div></div><div id="hub-grid" class="${libraryResultsClass()}">${cards()}</div></main></div>`;
+    doc.getElementById('hub-result-count').textContent=resultCount();
     doc.title=`${projectTitle(state.project)} · Artifact Studio`;workspacePanels.refresh();mountSharing();root.StudioAbout?.mountServerVersion();quickAccess.decorateProjects();coverLoader.mount(doc.getElementById('hub-grid'));
   }
   function fileList(item) {
@@ -1055,27 +1130,54 @@
     trashForm('Move to Trash?',`<p class="hub-trash-name">${escape(title)}</p><p>${copy}</p>`,
       'Move to Trash',()=>changeTrash('move',{kind,id,expected_hash},'Moved to Trash.'));
   }
-  async function showTrash(){
+  const removedDate=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'medium'});
+  function trashDetails(item){
+    const timestamp=Date.parse(item.removed);
+    const removed=Number.isFinite(timestamp)?removedDate.format(timestamp):item.removed;
+    const path=item.original_path || 'Unknown location';
+    const count=item.count>1?` · ${item.count-1} inside`:'';
+    return {
+      label:escape(`${item.title} from ${path}, deleted ${removed}`),
+      html:`<strong>${escape(item.title)}</strong> · ${escape(item.kind)}${count}
+        <small>${escape(path)}</small><small>Deleted <time datetime="${escape(item.removed)}">${escape(removed)}</time></small>`
+    };
+  }
+  async function showTrash(focusBatch=null){
     const {items,content_hash}=await api('/api/hub/trash');
     if(!items.length){modal('Trash','<p class="hub-muted">Trash is empty.</p>');return;}
-    const rows=items.map(item=>`<li><div><strong>${escape(item.title)}</strong>
-      <small>${escape(item.kind)}${item.count>1?` · ${item.count-1} inside`:''}</small></div>
-      <button type="button" data-restore-batch="${item.batch}" aria-label="Restore ${escape(item.title)}">${icon('restore')}Restore</button></li>`).join('');
+    const batches=new Map(items.map(item=>[item.batch,item]));
+    const rows=items.map(item=>{
+      const {html,label}=trashDetails(item),parent=batches.get(item.restore_first);
+      const children=item.children.map(child=>`<li>${trashDetails(child).html}</li>`).join('');
+      const contents=children?`<details><summary>Contents</summary><ul>${children}</ul></details>`:'';
+      const action=parent?`Restore ${escape(parent.kind)} first`:'Restore';
+      const accessible=parent?`Restore ${trashDetails(parent).label} first for ${label}`:`Restore ${label}`;
+      return `<li><div>${html}${contents}${parent?`<p>Restore “${escape(parent.title)}” first${parent.count>1?' with its contents':''}.</p>`:''}</div>
+        <button type="button" data-restore-batch="${escape(parent?.batch || item.batch)}" data-for-batch="${escape(item.batch)}" aria-label="${accessible}">${icon('restore')}${action}</button></li>`;
+    }).join('');
     modal('Trash',`<ul class="hub-trash-items">${rows}</ul>
       <p role="alert" class="hub-compose-error"></p>
       <div class="hub-form-actions"><button type="button" class="hub-trash-confirm" data-empty-trash>Empty Trash…</button></div>`);
     for(const control of dialog.querySelectorAll('[data-restore-batch]')){
       control.onclick=async()=>{
         control.disabled=true;
-        try{await changeTrash('restore',{batch:control.dataset.restoreBatch},'Restored to the library.');}
-        catch(error){control.disabled=false;dialog.querySelector('[role="alert"]').textContent=error.message;}
+        const {restoreBatch,forBatch}=control.dataset;
+        try{
+          await changeTrash('restore',{batch:restoreBatch},`Restored “${batches.get(restoreBatch).title}”.`);
+          if(restoreBatch!==forBatch)await showTrash(forBatch);
+        }catch(error){
+          control.disabled=false;
+          if(dialog.open)dialog.querySelector('[role="alert"]').textContent=error.message;
+          else toast(error.message,true);
+        }
       };
     }
+    if(focusBatch)dialog.querySelector(`[data-for-batch="${CSS.escape(focusBatch)}"]`)?.focus();
     dialog.querySelector('[data-empty-trash]').onclick=()=>{
       const count=items.reduce((sum,item)=>sum+item.count,0);
       const names=items.map(item=>{
-        const nested=item.children.map(child=>`<li>${escape(child.title)} · ${escape(child.kind)}</li>`).join('');
-        return `<li><strong>${escape(item.title)}</strong> · ${escape(item.kind)}${nested?`<ul>${nested}</ul>`:''}</li>`;
+        const nested=item.children.map(child=>`<li>${trashDetails(child).html}</li>`).join('');
+        return `<li>${trashDetails(item).html}${nested?`<ul>${nested}</ul>`:''}</li>`;
       }).join('');
       trashForm('Empty Trash?',`<p>This permanently deletes ${count} ${count===1?'item':'items'} from this workspace, including source files, history and comments. This cannot be undone.</p>
         <ul class="hub-trash-summary">${names}</ul>`, 'Delete permanently',
@@ -1130,19 +1232,101 @@
     const folder=projectId.startsWith('folder:')?projectId.slice(7):null,ids=folder?root.ProjectNavigation.projectsIn(state.projectTree,folder):null;
     const projects=state.projects.filter(project=>!project.legacy && (!ids || ids.includes(project.id)));
     if(!projects.length){projectDialog(true,folder);return;}
-    importFiles=[];
-    modal('Import artifact',`<form id="hub-import-form" class="hub-form"><label class="hub-field"><span>Project</span><select name="project_id">${projects.map(project=>`<option value="${escape(project.id)}" ${project.id===projectId?'selected':''}>${escape(project.title)}</option>`).join('')}</select></label><label class="hub-field"><span>Title</span><input name="title" required maxlength="200" placeholder="Artifact title"></label><div class="hub-field"><span>Files</span><div class="hub-import-choices">${button('choose-files','Choose files','upload')}${button('choose-folder','Choose folder','folder')}</div><input id="hub-import-files" type="file" multiple hidden><input id="hub-import-folder" type="file" webkitdirectory multiple hidden><ul id="hub-import-list" class="hub-import-list"></ul></div><label class="hub-field" id="hub-entrypoint-field" hidden><span>Open first</span><select name="entrypoint" id="hub-entrypoint"></select></label><p id="hub-dialog-error" class="hub-compose-error" role="alert"></p><div class="hub-form-actions">${button('close-dialog','Cancel','close')}<button type="submit" class="hub-primary">Import artifact</button></div></form>`);
-  }
-  function setImportFiles(files) {
-    importFiles=files;
-    const names=files.map(file=>file.webkitRelativePath || file.name);
-    doc.getElementById('hub-import-list').innerHTML=files.map((file,index)=>`<li>${escape(names[index])} · ${sizeLabel(file.size)}</li>`).join('');
-    const entry=doc.getElementById('hub-entrypoint');entry.innerHTML=names.map(name=>`<option value="${escape(name)}">${escape(name)}</option>`).join('');
-    entry.value=names.find(name=>/(^|\/)index\.html?$/i.test(name)) || names.find(name=>/\.(md|markdown|html?|svg|png|jpe?g|webp|gif)$/i.test(name)) || names[0] || '';
-    const powerpoint=files.length===1 && /\.pptx$/i.test(names[0]);
-    doc.getElementById('hub-entrypoint-field').hidden=!files.length || powerpoint;
-    dialog.querySelector('button[type=submit]').textContent=powerpoint?'Import presentation':'Import artifact';
-    const title=dialog.querySelector('[name=title]');if(!title.value && files.length)title.value=(files[0].webkitRelativePath?.split('/')[0] || files[0].name.replace(/\.[^.]+$/,'')).replace(/[-_]/g,' ');
+    modal('Import artifact',`<form id="hub-import-form" class="hub-form">
+      <label class="hub-field"><span>Project</span><select name="project_id">${projects.map(project=>`<option value="${escape(project.id)}" ${project.id===projectId?'selected':''}>${escape(project.title)}</option>`).join('')}</select></label>
+      <label class="hub-field"><span>Title</span><input name="title" required maxlength="200" placeholder="Artifact title"></label>
+      <div class="hub-field"><span>Files</span>
+        <div class="hub-import-choices">${button('choose-files','Choose files','upload')}${button('choose-folder','Choose folder','folder')}</div>
+        <input id="hub-import-files" type="file" multiple hidden><input id="hub-import-folder" type="file" webkitdirectory multiple hidden>
+        <ul id="hub-import-list" class="hub-import-list"></ul>
+      </div>
+      <label class="hub-field" hidden><span>Import as</span><select name="layout"></select></label>
+      <label class="hub-field" id="hub-entrypoint-field" hidden><span>Open first</span><select name="entrypoint" id="hub-entrypoint"></select></label>
+      <p id="hub-dialog-error" class="hub-compose-error" role="alert"></p>
+      <div class="hub-form-actions">${button('close-dialog','Cancel','close')}<button type="submit" class="hub-primary">Import artifact</button></div>
+    </form>`);
+    const form=dialog.querySelector('form'),title=form.elements.title,layout=form.elements.layout;
+    const entry=form.elements.entrypoint,submit=form.querySelector('[type=submit]'),error=form.querySelector('[role=alert]');
+    let files=[],customTitle=false;
+    const path=file=>file.webkitRelativePath || file.name;
+    const fileTitle=file=>file.name.replace(/\.[^.]+$/,'').replace(/[-_]/g,' ').trim().slice(0,200) || file.name;
+    title.oninput=()=>{customTitle=!!title.value.trim();};
+    function preview(){
+      const separate=layout.value==='separate',count=files.length;
+      title.closest('label').hidden=title.disabled=separate;
+      entry.closest('label').hidden=separate || count<2;
+      form.querySelector('#hub-import-list').innerHTML=files.map(file=>
+        `<li>${separate?`<strong>${escape(fileTitle(file))}</strong> · `:''}${escape(path(file))} · ${sizeLabel(file.size)}</li>`
+      ).join('');
+      submit.textContent=separate?`Import ${count} artifacts`:count>1?'Import 1 artifact':
+        count===1 && /\.pptx$/i.test(files[0].name)?'Import presentation':'Import artifact';
+    }
+    function choose(selection,separate=false){
+      files=selection;
+      error.textContent='';
+      const paths=files.map(path);
+      layout.closest('label').hidden=files.length<2;
+      layout.replaceChildren(new Option(`1 artifact with ${files.length} source files`,'bundle'),new Option(`${files.length} separate artifacts`,'separate'));
+      layout.value=separate && files.length>1?'separate':'bundle';
+      entry.replaceChildren(...paths.map(name=>new Option(name,name)));
+      entry.value=paths.find(name=>/(^|\/)index\.html?$/i.test(name)) || paths.find(name=>/\.(md|markdown|html?|svg|png|jpe?g|webp|gif)$/i.test(name)) || paths[0] || '';
+      if(!customTitle)title.value=files.length?(files[0].webkitRelativePath?.split('/')[0]?.replace(/[-_]/g,' ') || fileTitle(files[0])).slice(0,200):'';
+      preview();
+    }
+    layout.onchange=preview;
+    for(const input of form.querySelectorAll('input[type=file]')){
+      input.onchange=()=>{choose([...input.files]);input.value='';};
+    }
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(submit.disabled)return;
+      const project_id=form.elements.project_id.value,separate=layout.value==='separate';
+      const valid=()=>dialog.open && form.isConnected;
+      const controls=form.querySelectorAll('select,input,button:not([data-action="close-dialog"])');
+      let imported=0,item;
+      error.textContent='';
+      try{
+        if(voice.isActive())throw new Error('Stop dictation before submitting this form.');
+        if(!files.length)throw new Error('Choose files or a folder to import.');
+        if(files.length>1000 || files.reduce((total,file)=>total+file.size,0)>100*1024*1024)throw new Error('Import up to 1,000 files and 100 MB at once.');
+        if(!separate && new Set(files.map(path)).size!==files.length)throw new Error('The selection contains duplicate filenames. Choose a folder to preserve file paths.');
+        for(const control of controls)control.disabled=true;
+        const groups=separate?files.map(file=>[file]):[files];
+        for(const group of groups){
+          submit.textContent=separate?`Importing ${imported+1} of ${groups.length}…`:'Importing…';
+          const encoded=await encodeFiles(group,!separate);
+          if(!valid())break;
+          item=await api('/api/artifacts/import',{project_id,title:separate?fileTitle(group[0]):title.value.trim(),
+            entrypoint:separate?group[0].name:entry.value,kind:'auto',files:encoded});
+          imported++;
+          if(!valid())break;
+        }
+      }catch(reason){
+        if(imported){
+          customTitle=false;
+          choose(files.slice(imported),true);
+        }
+        error.textContent=imported?`Imported ${imported}. Stopped at ${files[0].name}. ${reason.message}`:reason.message;
+        return;
+      }finally{
+        for(const control of controls)control.disabled=false;
+        preview();
+        if(imported && (!valid() || error.textContent))void refresh();
+      }
+      if(!valid())return;
+      dialog.close();
+      try{
+        await loadRegistry();
+        if(separate){
+          state.search='';state.kind='all';home(project_id);
+          toast(`Imported ${imported} artifacts.`);
+        }else{
+          await openArtifact(item.id || item.artifact?.id);
+          const heading=content.querySelector('.hub-edit-heading h1');
+          if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
+        }
+      }catch(reason){toast(`Import finished. ${reason.message}`,true);}
+    };
   }
   async function encodeFiles(files,usePaths=false) {
     const result=[];
@@ -1302,6 +1486,13 @@
   doc.addEventListener('click',event=>{
     const node=event.target.closest('button');if(!node)return;
     const run=async()=>{
+      if(node.dataset.sortColumn){
+        const by=node.dataset.sortColumn;
+        const direction=sort.by===by?(sort.direction==='asc'?'desc':'asc'):(by==='updated'?'desc':'asc');
+        updateSort({by,direction});
+        content.querySelector(`[data-sort-column="${by}"]`)?.focus({preventScroll:true});
+        return;
+      }
       if(node.dataset.toggleFolder)return toggleFolder(node.dataset.toggleFolder);
       if(node.dataset.treeMenu)return projectTreeMenu(node,node.dataset.treeMenu);
       if(node.id==='hub-stop-voice'){await feedbackVoiceHandle?.stop();syncVoiceChrome();return;}
@@ -1367,12 +1558,11 @@
     if(node.id==='hub-sort')updateSort({by:node.value,direction:['starred','updated','created'].includes(node.value)?'desc':'asc'});
     if(node.id==='hub-project-picker')home(node.value);
     if(node.id==='hub-viewport'){state.viewport=node.value;const frame=doc.getElementById('hub-html-preview');frame.style.width=node.value==='fluid'?'100%':`${node.value}px`;}
-    if(['hub-import-files','hub-import-folder'].includes(node.id))setImportFiles([...node.files]);
     if(node.id==='hub-feedback-files'){addAttachments([...node.files]);node.value='';}
   });
   doc.addEventListener('keydown',event=>{if(event.target.id==='hub-feedback-text' && event.key==='Enter' && !event.shiftKey && !event.altKey && !event.isComposing && event.keyCode!==229){event.preventDefault();if(!event.repeat&&!doc.getElementById('hub-send').disabled)doc.getElementById('hub-feedback-form').requestSubmit();}});
   doc.addEventListener('submit',event=>{
-    const form=event.target;if(!['hub-feedback-form','hub-project-form','hub-import-form','hub-move-form','hub-folder-form','hub-tree-move-form'].includes(form.id))return;event.preventDefault();
+    const form=event.target;if(!['hub-feedback-form','hub-project-form','hub-move-form','hub-folder-form','hub-tree-move-form'].includes(form.id))return;event.preventDefault();
     if(form.id==='hub-feedback-form'){sendFeedback(form);return;}
     if(voice.isActive()){toast('Stop dictation before submitting this form.');return;}
     const submit=form.querySelector('[type=submit]'),error=form.querySelector('[role=alert]');submit.disabled=true;error.textContent='';
@@ -1385,16 +1575,6 @@
         if(form.dataset.parent)try{await changeTree({action:'move',id:state.project,parent_id:form.dataset.parent});}catch{toast('Project created at top level. Move it into the folder again.',true);}
         dialog.close();home(state.project);if(form.dataset.thenImport==='true')importDialog();
       }
-      if(form.id==='hub-import-form'){
-        if(!importFiles.length)throw new Error('Choose files or a folder to import.');
-        if(importFiles.length>1000 || importFiles.reduce((total,file)=>total+file.size,0)>100*1024*1024)throw new Error('Import up to 1,000 files and 100 MB at once.');
-        const paths=importFiles.map(file=>file.webkitRelativePath || file.name);if(new Set(paths).size!==paths.length)throw new Error('The selection contains duplicate filenames. Choose a folder to preserve file paths.');
-        submit.textContent='Importing…';
-        const item=await api('/api/artifacts/import',{project_id:String(fields.get('project_id')),title:String(fields.get('title')).trim(),entrypoint:String(fields.get('entrypoint')),kind:'auto',files:await encodeFiles(importFiles,true)});
-        await loadRegistry();dialog.close();await openArtifact(item.id || item.artifact?.id);
-        const heading=content.querySelector('.hub-edit-heading h1');
-        if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
-      }
       if(form.id==='hub-move-form'){
         const select=form.querySelector('select');select.disabled=true;
         try{
@@ -1405,7 +1585,7 @@
           else throw reason;
         }finally{select.disabled=false;}
       }
-    })().catch(reason=>{error.textContent=reason.message;if(form.id==='hub-import-form')submit.textContent=importFiles.length===1 && /\.pptx$/i.test(importFiles[0].name)?'Import presentation':'Import artifact';}).finally(()=>{submit.disabled=false;});
+    })().catch(reason=>{error.textContent=reason.message;}).finally(()=>{submit.disabled=false;});
   });
   content.addEventListener('error',event=>{if(event.target.matches?.('[data-preview-image]'))coverLoader.imageFailed(event.target);},true);
   content.addEventListener('click',event=>{

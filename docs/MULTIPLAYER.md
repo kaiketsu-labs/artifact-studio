@@ -214,7 +214,7 @@ presentation. Studio highlights the message for that person. Their unread
 mention badge opens the referenced slide and message.
 
 Open a presentation and use **Shared** to discuss it with collaborators or
-**Agent** for a private conversation. A dot marks new messages in a tab.
+**Agent** for a private conversation. A dot marks new messages in a tab. Choose **Next unread** to open the slide with the unread message. On a narrow screen, following an object reference closes the drawer so the selection is visible.
 Switching tabs keeps each unsent draft with its own conversation. If you have a
 connected agent with edit access, start a Shared message with `@@` or `@agent`,
 or click the robot icon by Send. **Agent on** confirms the next message is
@@ -254,7 +254,9 @@ before recreating an uncertain message.
 4. The recipient selects **Join** and opens the project in their regular Studio
    library. A project grant applies to its existing and future artifacts. To
    share only one presentation or artifact, use **Share link…** on its card.
-   Use **Manage access** to cancel a pending link or revoke access.
+   From the presentation editor, owners can also open **Share → Invite people or manage access**. Use **Manage access** to change a direct role, cancel a pending link or remove access. Confirm increases before saving. Changing a role cancels any pending link for that person and item. Higher access from a parent still applies. Use **Manage parent** to change that grant.
+
+After joining, the same signed-in recipient can reopen an unexpired link while the matching grant exists. Studio checks the current role on every visit. A used link cannot reapply an earlier role. If the link expires, open the item from the library.
 
 In the standalone interface, sharing and agent connections use these controls:
 

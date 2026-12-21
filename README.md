@@ -136,7 +136,9 @@ The [collaboration study](docs/performance/presentation-workflow-study.md) recor
 
 ### Share and export
 
-**Share** exports an artifact or a project ZIP. Presentations support **HTML** and **PDF**; PPTX/POTX files are design references and PPTX export is not available. Self-contained HTML preserves local assets and animations. Multi-file HTML artifacts retain their bundle in a ZIP. Audience exports omit private review chats and speaker notes. PDF includes hidden slides by default; uncheck **Include hidden slides** in Share or the PDF print preview to export only visible slides.
+On a shared server, workspace owners can open **Share → Invite people or manage access** directly from a presentation. Guests can reopen an accepted link while their original invitation is valid and they still have access.
+
+For a file copy, choose **HTML** or **PDF** in **Share**. Check the slide count before sending. Both formats omit hidden slides by default. Choose **Include hidden slides** to include them. HTML retains animations and local assets. Use **Menu → Export presentation → PowerPoint** for an editable .pptx of visible slides. All three audience formats exclude speaker notes and private review chat.
 
 Use **Save file**, the device's native share sheet when supported, or the supported Mac Outlook handoff. Nothing is sent automatically. **Download editable copy / Import editable copy…** is a separate portable editing archive that includes private review state. A shared project ZIP is not a restorable workspace. [Sharing and export details](docs/PROJECTS.md#share-an-artifact-or-project).
 

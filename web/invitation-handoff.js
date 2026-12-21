@@ -55,6 +55,10 @@
     const session=await request('/api/together/session');
     if(typeof session.email!=='string'||!session.email){clear();throw Error();}
     $('account').textContent='Signed in as '+session.email;$('account').hidden=false;
+    const existing = await request('/api/invitations/resolve', {token:invitation.token});
+    if(existing.destination && pending()?.token===invitation.token && safeDestination(existing.destination)){
+      clear();location.replace(existing.destination);return;
+    }
     message('Join to open the project or presentation shared with you.');$('join').hidden=false;
     $('join').addEventListener('click',async()=>{
       $('join').disabled=true;

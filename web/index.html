@@ -167,6 +167,11 @@
     </div>
     </div>
     <div id="element-properties" hidden></div>
+    <div id="edit-agent-recovery" class="agent-recovery" hidden>
+      <span role="status"></span>
+      <button type="button" data-connect-agent>Connect agent</button>
+      <button type="button" data-retry-agent>Retry edit</button>
+    </div>
     <div id="static-fallback-warning" class="update-banner" role="status" hidden>
       <span>Static preview may be outdated.</span>
       <button id="play-current-preview" type="button">Play current slide</button>
@@ -211,6 +216,7 @@
       <button type="button" id="chat-tab-shared" role="tab" data-chat-channel="shared" aria-selected="true" aria-controls="feedback-list">Shared<span class="chat-unread-dot" hidden aria-hidden="true"></span></button>
       <button type="button" id="chat-tab-private" role="tab" data-chat-channel="private" aria-selected="false" aria-controls="feedback-list" tabindex="-1">Agent<span class="chat-unread-dot" hidden aria-hidden="true"></span></button>
     </div>
+    <button id="next-unread-chat" type="button" hidden></button>
     <section class="delivery-panel" aria-label="Feedback delivery" hidden>
       <button id="send-batch" type="button" hidden>Send saved messages</button>
       <button id="send-legacy-batch" type="button" hidden>Send saved messages</button>
@@ -227,11 +233,17 @@
       <div class="compose-context"><div id="feedback-slide-context" class="feedback-slide-context"></div><span id="feedback-design-context" class="feedback-design-context" hidden></span><div id="target-chip" class="target-chip"><span id="target-label" role="status"></span><button id="clear-target" type="button" aria-label="Clear element selection" hidden></button></div><button id="select-parent" type="button" aria-label="Select surrounding group" hidden></button></div>
       <div id="target-members" class="target-members" aria-label="Selected objects" hidden></div>
       <label class="sr-only" for="feedback-text">Your feedback</label>
+      <div id="private-chat-label" hidden>Private · Only you and your agent</div>
       <div id="feedback-files"></div>
       <div id="voice-feedback-segments" class="voice-segments" aria-label="Dictated feedback" hidden></div>
       <label id="chat-recipient-label" class="chat-recipient" hidden>To <select id="chat-recipient" aria-label="Shared message recipient"><option value="">Everyone</option></select><span id="chat-recipient-status" aria-live="polite"></span></label>
       <textarea id="feedback-text" placeholder="Message your agent… Type @ to reference" maxlength="10000" disabled></textarea>
       <div id="feedback-error" role="alert"></div>
+      <div id="feedback-agent-recovery" class="agent-recovery" hidden>
+        <span role="status"></span>
+        <button type="button" data-connect-agent>Connect agent</button>
+        <button type="submit" data-retry-agent>Retry</button>
+      </div>
       <div id="draft-recovery" role="status" hidden>
         <p id="draft-recovery-message"></p>
         <button id="review-draft-slide" type="button">Review current slide</button>
@@ -344,7 +356,15 @@
   <p id="project-context" class="project-context" hidden></p>
   <h3 class="project-group-label">Audience exports</h3>
   <p class="project-group-detail">Audience files omit private notes and feedback.</p>
+  <div class="project-export-options">
+    <span id="project-slide-count" aria-live="polite"></span>
+    <label hidden><input id="project-include-hidden" type="checkbox"> Include hidden slides in HTML and PDF</label>
+  </div>
   <div class="project-actions audience-formats"><button id="export-pptx" type="button"></button><button id="export-html" type="button"></button><button id="export-pdf" type="button"></button></div>
+  <section id="powerpoint-issues" aria-labelledby="powerpoint-issues-title" hidden>
+    <h3 id="powerpoint-issues-title" tabindex="-1">PowerPoint compatibility</h3>
+    <p></p><div></div>
+  </section>
   <h3 class="project-group-label project-private">Editable copy</h3>
   <div class="project-actions project-private"><button id="save-project" type="button"></button></div>
   <p id="project-error" class="inline-error" role="alert"></p>

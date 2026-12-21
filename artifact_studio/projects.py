@@ -807,7 +807,8 @@ def audience_html(
     deck_id: str,
     *,
     printing: bool = False,
-    include_hidden: bool = True,
+    include_hidden: bool = False,
+    print_preview: bool = False,
     scoped_embedder: AssetEmbedder | None = None,
     slide_ids: list[str] | None = None,
 ) -> str:
@@ -820,9 +821,10 @@ def audience_html(
             raise ValueError("Select existing slides exactly once.")
         selected = set(slide_ids)
         deck.slides = [slide for slide in deck.slides if slide.id in selected]
-    if printing and not include_hidden:
+    has_hidden = any(slide.hidden for slide in deck.slides)
+    if not include_hidden:
         deck.slides = [slide for slide in deck.slides if not slide.hidden]
-        if not deck.slides:
+        if not deck.slides and not (printing and print_preview):
             raise ValueError(
                 "No visible slides to export. Include hidden slides or unhide a slide."
             )
@@ -831,6 +833,8 @@ def audience_html(
     theme_path = embedder.local_path("theme.css") if scoped_embedder else folder / "theme.css"
     theme = embedder.css(theme_path.read_text()).replace("<", r"\3c ")
     for slide in deck.slides:
+        # A deliberate opt-in should also work for a selection containing only hidden slides.
+        slide.hidden = False
         slide.html = embedder.markup(slide.html)
         slide.notes = ""
         slide.agent.summary = ""
@@ -851,7 +855,13 @@ def audience_html(
                 if not urlsplit(source.url).scheme:
                     source.url = ""
     if printing:
-        return _print_document(deck, theme, (folder / "index.html").read_text())
+        return _print_document(
+            deck,
+            theme,
+            (folder / "index.html").read_text(),
+            show_hidden_option=print_preview and has_hidden,
+            include_hidden=include_hidden,
+        )
     deck.id = "export-" + uuid.uuid4().hex
     shell = _shell((folder / "index.html").read_text())
     shell = shell.replace("<html", '<html data-export="audience"', 1)
@@ -870,14 +880,19 @@ def audience_html(
     return shell
 
 
-def _print_document(deck: Deck, theme: str, original: str) -> str:
+def _print_document(
+    deck: Deck, theme: str, original: str, *, show_hidden_option: bool, include_hidden: bool
+) -> str:
     """Lay out every slide on its own widescreen page with all builds visible."""
-    slides = "".join(
-        f'<section class="print-page" data-hidden="{str(slide.hidden).lower()}">'
-        + slide.html
-        + "</section>"
-        for slide in deck.slides
-    )
+    count = len(deck.slides)
+    hidden_option = ""
+    if show_hidden_option:
+        checked = " checked" if include_hidden else ""
+        hidden_option = (
+            f'<label><input id="print-include-hidden" type="checkbox"{checked}> '
+            "Include hidden slides</label>"
+        )
+    slides = "".join(f'<section class="print-page">{slide.html}</section>' for slide in deck.slides)
     styles = (PROJECT / "runtime/print.css").read_text()
     script = (PROJECT / "runtime/print.js").read_text()
     interactive = [slide.interactive_html for slide in deck.slides]
@@ -892,8 +907,9 @@ def _print_document(deck: Deck, theme: str, original: str) -> str:
         + "</style><style>"
         + styles
         + '</style></head><body><div class="print-actions">'
-        + '<label><input id="print-include-hidden" type="checkbox" checked> '
-        + 'Include hidden slides</label><button id="print" disabled>Save as PDF</button></div>'
+        + f"<span>{count} {'slide' if count == 1 else 'slides'}</span>"
+        + hidden_option
+        + '<button id="print" disabled>Save as PDF</button></div>'
         + '<p id="print-empty" class="print-empty" role="status" hidden>'
         + "No visible slides. Include hidden slides or unhide a slide before exporting.</p>"
         + slides

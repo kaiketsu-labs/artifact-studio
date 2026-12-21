@@ -2,7 +2,7 @@
 .hub-card[data-drag-artifact]{cursor:grab}
 .hub-card.is-dragging{opacity:.5;cursor:grabbing}
 .hub-sidebar [data-project-folder].is-drop-target{background:var(--hub-soft);color:var(--hub-blue);outline:2px solid var(--hub-blue);outline-offset:-2px}
-.project-tree{margin-top:3px;min-height:60px}
+.project-tree{margin-top:3px;min-height:60px;flex-shrink:0}
 .project-tree-row{position:relative;display:flex;align-items:center;min-width:0;padding-left:calc(var(--tree-depth)*13px);border-radius:6px}
 .project-tree-row[draggable=true]{cursor:grab}
 .hub-sidebar .project-tree-row button{width:auto;margin:0;border:0;background:transparent;box-shadow:none;min-height:35px}
@@ -35,4 +35,4 @@
 .project-tree-menu kbd{margin-left:auto;color:var(--hub-muted);font:10px/1.5 inherit}
 .project-tree-menu .is-danger{color:#c44f4f}
 @media(hover:none){.hub-sidebar .project-tree-options{opacity:1}}
-@media(max-width:650px){.hub-sidebar:has(.project-tree){display:block;max-height:280px;overflow:auto}.project-tree{min-height:0}.hub-sidebar:has(.project-tree)>.hub-sidebar-label{display:flex;padding-top:12px}.hub-sidebar:has(.project-tree)>button{width:100%}.hub-sidebar .project-tree-open{width:auto;flex:1}.hub-sidebar .project-tree-row .hub-count{display:block}}
+@media(max-width:650px){.hub-sidebar:has(.project-tree){display:block;max-height:280px;overflow:auto;padding-left:34px}.project-tree{min-height:0}.hub-sidebar:has(.project-tree)>.hub-sidebar-label{display:flex;padding-top:12px}.hub-sidebar:has(.project-tree)>button{width:100%}.hub-sidebar .project-tree-open{width:auto;flex:1}.hub-sidebar .project-tree-row .hub-count{display:block}}

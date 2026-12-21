@@ -124,7 +124,12 @@ test('compact slide panels open independently of the desktop preference',()=>{
   f.children[2].handlers.click();
   assert.equal(f.workspace.classList.contains('panels-right-closed'),false);
   assert.equal(f.store.size,0);
+  assert.equal(panels.closeChatDrawer(),true);
+  assert.equal(f.workspace.classList.contains('panels-right-closed'),true);
+  assert.equal(panels.closeChatDrawer(),false);
+  assert.equal(f.store.size,0);
   f.view.innerWidth=1280;panels.refresh();
+  assert.equal(panels.closeChatDrawer(),false);
   assert.equal(f.workspace.classList.contains('panels-right-closed'),false);
 });
 

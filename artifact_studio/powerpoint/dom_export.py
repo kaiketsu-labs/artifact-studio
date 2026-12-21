@@ -24,6 +24,15 @@ MAX_LAYOUT_BYTES = 64 * 1024 * 1024
 MAX_LAYOUT_OBJECTS = 24_000
 
 
+class PowerPointIssue(ValueError):
+    """Identify an incompatible object by its position in the saved slide markup."""
+
+    def __init__(self, detail: str, slide_id: str, element_index: int) -> None:
+        super().__init__(detail)
+        self.slide_id = slide_id
+        self.element_index = element_index
+
+
 def extract_dom_slides(
     store: Store,
     deck_id: str,
@@ -62,6 +71,9 @@ def extract_dom_slides(
         if isinstance(result, dict):
             result = cast(dict[str, object], result)
             if detail := result.get("error"):
+                index = result.get("elementIndex")
+                if type(index) is int and index >= 0:
+                    raise PowerPointIssue(f"{prefix}: {detail}", slide.id, index)
                 raise ValueError(f"{prefix}: {detail}")
             layout = result.get("layout")
             size = result.get("modelBytes")
@@ -88,9 +100,11 @@ def extract_dom_slides(
             prepared: list[Snapshot] = []
             for slide, number in batch:
                 if slide.interactive_html:
-                    raise ValueError(
+                    raise PowerPointIssue(
                         f'Slide {number} ("{slide.title}") uses an interactive document. '
-                        "Editable PowerPoint export requires a static slide article."
+                        "Replace it in a copy with static text and shapes, or export HTML.",
+                        slide.id,
+                        0,
                     )
                 natural_viewport = slide_viewport(slide.html)
                 if viewport and natural_viewport != (1600, 900) and natural_viewport != viewport:

@@ -3,7 +3,7 @@
 from io import BytesIO
 from threading import BoundedSemaphore
 
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 from ..models import Deck, Slide
 from ..renderer_health import RendererBusy
@@ -107,6 +107,23 @@ def powerpoint_bytes(store: Store, deck_id: str) -> bytes:
         return result
     finally:
         _EXPORTS.release()
+
+
+def powerpoint_download(store: Store, deck_id: str) -> Response:
+    """Return a complete presentation or a navigable compatibility issue for the editor."""
+    from .dom_export import PowerPointIssue
+
+    try:
+        return powerpoint_response(powerpoint_bytes(store, deck_id), deck_id)
+    except PowerPointIssue as error:
+        return JSONResponse(
+            {
+                "detail": str(error),
+                "issue": {"slide_id": error.slide_id, "element_index": error.element_index},
+            },
+            status_code=400,
+            headers={"Cache-Control": "private, no-store"},
+        )
 
 
 def powerpoint_response(data: bytes, deck_id: str) -> Response:
