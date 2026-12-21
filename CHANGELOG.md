@@ -2,10 +2,20 @@
 
 ## [0.14.1](https://github.com/kaiketsu-labs/artifact-studio/compare/v0.14.0...v0.14.1) (2026-12-21)
 
+### Sharing and export
 
-### Bug Fixes
+- HTML and PDF exports now exclude hidden slides by default. Check the slide count and select **Include hidden slides** when you want them in the file. Editable Studio backups keep all slides.
+- PowerPoint export identifies unsupported effects and links to the affected slide and element.
+- Workspace owners can invite people and change roles from **Share** in the editor. Reopening an accepted, unexpired link respects the recipient’s current permissions.
 
-* **studio:** address 16 review findings across sharing, chat, library and presenting ([#311](https://github.com/kaiketsu-labs/artifact-studio/issues/311)) ([d9672df](https://github.com/kaiketsu-labs/artifact-studio/commit/d9672dfce7f167464f6a377ddf7275534d5b5779))
+### Library, chat and presenting
+
+- Import files separately or as a bundle. Replacing a file updates the suggested title while preserving a title you typed. List view supports keyboard selection, column sorting and copying multiple links.
+- Trash shows the original location, deletion time and which parent to restore first. The version label stays clear of projects on small screens.
+- Jump to unread messages, start a comment from Slide sorter and follow a reference on a narrow screen. Private agent requests keep their drafts while you reconnect and retry.
+- Presenter view previews the next reveal. Black screen hides slide content from assistive navigation, and the toolbar fades after you move the pointer away.
+
+[All 16 review fixes in #311](https://github.com/kaiketsu-labs/artifact-studio/pull/311)
 
 ## [0.14.0](https://github.com/kaiketsu-labs/artifact-studio/compare/v0.13.2...v0.14.0) (2026-12-21)
 
