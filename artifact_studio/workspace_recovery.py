@@ -642,6 +642,11 @@ class WorkspaceRecovery:
         }
         if any(t.item not in identities[t.kind] for t in portable.library_trash):
             raise ValueError("Trash contains a missing item.")
+        roots = [t.batch for t in portable.library_trash if t.is_root]
+        if len(roots) != len(set(roots)) or set(roots) != {t.batch for t in portable.library_trash}:
+            raise ValueError("Each Trash group must have exactly one root.")
+        if len({(t.kind, t.item) for t in portable.library_trash}) != len(portable.library_trash):
+            raise ValueError("Trash contains duplicate entries.")
         for deck_id in [*portable.archived_decks, *portable.archived_designs]:
             if _identifier(deck_id) not in presentations:
                 raise ValueError("Archived visibility references a missing presentation.")

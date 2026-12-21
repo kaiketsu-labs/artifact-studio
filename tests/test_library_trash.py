@@ -37,6 +37,8 @@ def test_nested_trash_roundtrip_and_purge(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         _ = service.get_artifact(item.id)
     with pytest.raises(FileNotFoundError):
+        _ = service.verified_revision_file(item.id, 1, source.name)
+    with pytest.raises(FileNotFoundError):
         _ = store.read(deck.id)
     with store.connect() as db:
         batch = str(db.execute("SELECT batch FROM library_trash WHERE is_root=1").fetchone()[0])
@@ -55,6 +57,9 @@ def test_nested_trash_roundtrip_and_purge(tmp_path: Path) -> None:
     assert not (store.root / "projects" / project.id / "artifacts" / item.id).exists()
     assert source.read_text() == "Test"
     assert service.get_artifact(keep.id).title == "Other"
+    original = service.get_artifact_revision(keep.id, 1)
+    assert original.project_id == other.id and original.storage_project_id == project.id
+    assert service.verified_revision_file(keep.id, 1, source.name) == b"Test"
     with store.connect() as db:
         assert not listing(db)["items"]
         assert not db.execute("SELECT 1 FROM revisions WHERE deck=?", (deck.id,)).fetchone()
@@ -166,3 +171,67 @@ def test_shared_attachment_hidden_restored_and_purged(tmp_path: Path) -> None:
             assert not db.execute(
                 "SELECT 1 FROM chat_attachments WHERE message=?", (response["id"],)
             ).fetchone()
+
+
+def test_failed_purge_preserves_the_original_on_path_collision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A competing writer cannot cause the staged original to be recursively erased."""
+    import sqlite3
+
+    from artifact_studio import library_trash
+
+    store = Store(tmp_path / "collection", tmp_path / "review.sqlite3")
+    service = ArtifactStore(store)
+    project = service.create_project("Example")
+    source = tmp_path / "notes.md"
+    _ = source.write_text("Original")
+    item = service.register_artifact(project.id, "Notes", source, source.name)
+    move(store, Removal(kind="artifact", id=item.id))
+    with store.connect() as db:
+        token = str(listing(db)["content_hash"])
+
+    def collide(_db: sqlite3.Connection) -> None:
+        occupied = Path(item.source_path)
+        occupied.mkdir(parents=True)
+        _ = (occupied / source.name).write_text("Concurrent")
+        raise sqlite3.OperationalError("simulated write failure")
+
+    monkeypatch.setattr(library_trash, "_purge_registry", collide)
+    with pytest.raises(OSError):
+        purge(store, token, None, "default")
+    assert (Path(item.source_path) / source.name).read_text() == "Concurrent"
+    staged = list(store.root.glob(".studio-removal-*/removed/files/notes.md"))
+    assert len(staged) == 1 and staged[0].read_text() == "Original"
+    with store.connect() as db:
+        assert listing(db)["content_hash"] == token
+
+
+def test_unlisted_batch_cannot_be_purged(tmp_path: Path) -> None:
+    """Refuse an archive missing its visible restore handle."""
+    store = Store(tmp_path / "collection", tmp_path / "review.sqlite3")
+    registry = ArtifactStore(store)
+    project = registry.create_project("Original")
+    with store.connect() as db:
+        token = str(listing(db)["content_hash"])
+        _ = db.execute(
+            "INSERT INTO library_trash VALUES ('project',?,?,'missing',0,'today')",
+            (project.id, project.title),
+        )
+    with pytest.raises(ConflictError):
+        purge(store, token, None, "default")
+    assert (store.root / "projects" / project.id / "project.json").is_file()
+
+
+def test_recreated_project_file_survives_rollback(tmp_path: Path) -> None:
+    """A recreated file must never be replaced with a staged version."""
+    from artifact_studio import library_trash
+
+    brief = tmp_path / "README.md"
+    _ = brief.write_text("Concurrent update")
+    staged = tmp_path / "removed"
+    _ = staged.write_text("Original")
+    with pytest.raises(FileExistsError):
+        library_trash._undo_move(staged, brief)  # pyright: ignore[reportPrivateUsage]
+    assert brief.read_text() == "Concurrent update"
+    assert staged.read_text() == "Original"

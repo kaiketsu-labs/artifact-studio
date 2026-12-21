@@ -45,14 +45,18 @@ class Empty(StrictModel):
 
 def listing(db: sqlite3.Connection) -> dict[str, object]:
     """Expose titles and opaque restore handles, without source or credential data."""
-    items = [
-        dict(row)
-        for row in db.execute(
-            "SELECT batch,kind,item,title,removed,(SELECT COUNT(*) FROM library_trash b "
-            "WHERE b.batch=t.batch) AS count FROM library_trash t WHERE is_root=1 "
-            "ORDER BY removed DESC,batch"
-        )
-    ]
+    batches: dict[str, list[dict[str, object]]] = {}
+    for row in db.execute(
+        "SELECT batch,kind,item,title,removed,is_root FROM library_trash "
+        "ORDER BY removed DESC,batch,is_root DESC,kind,item"
+    ):
+        batches.setdefault(str(row["batch"]), []).append(dict(row))
+    items: list[dict[str, object]] = []
+    for group in batches.values():
+        root, *children = group
+        if root["is_root"] != 1 or any(entry["is_root"] != 0 for entry in children):
+            raise ConflictError("Trash has an incomplete group. Check the workspace backup.")
+        items.append({**root, "count": len(group), "children": children})
     return {"items": items, "content_hash": digest(json.dumps(items, sort_keys=True))}
 
 
@@ -255,6 +259,9 @@ def _purge_shared(db: sqlite3.Connection, workspace: str) -> None:
             "trash_projects",
             (workspace,),
         )
+    from .offline_delivery import purge_offline_edits
+
+    purge_offline_edits(db, workspace)
     if "offline_receipt_sources" in tables:
         _ = db.execute(
             "DELETE FROM shared.offline_receipt_tokens WHERE source_id IN "
@@ -395,10 +402,19 @@ def _sources(store: Store, db: sqlite3.Connection) -> list[tuple[Path, Path]]:
     return sources
 
 
+def _undo_move(staged: Path, source: Path) -> None:
+    """Preserve both copies if another writer recreated the source during rollback."""
+    if source.is_symlink() or source.exists():
+        raise FileExistsError("Recovery path occupied. The original is retained in staging.")
+    staged.rename(source)
+    staged.parent.rmdir()
+
+
 def purge(store: Store, expected: str, sharing: Sharing | None, workspace: str) -> None:
     """Stage filesystem removals until the registry and any attached access DB commit."""
     _ = ArtifactStore(store)
-    with ExitStack() as cleanup, ExitStack() as rollback, store.connect() as db:
+    staged_sources: list[Path] = []
+    with ExitStack() as rollback, store.connect() as db:
         if sharing:
             _ = db.execute("ATTACH DATABASE ? AS shared", (str(sharing.database),))
         _ = db.execute("BEGIN IMMEDIATE")
@@ -434,12 +450,18 @@ def purge(store: Store, expected: str, sharing: Sharing | None, workspace: str) 
             source = root / relative
             if source.exists():
                 staged = Path(tempfile.mkdtemp(prefix=".studio-removal-", dir=root))
-                cleanup.callback(shutil.rmtree, staged)
+                staged_sources.append(staged)
                 moved = staged / "removed"
-                source.rename(moved)
-                rollback.callback(moved.rename, source)
+                try:
+                    source.rename(moved)
+                except OSError:
+                    staged.rmdir()
+                    raise
+                rollback.callback(_undo_move, moved, source)
         if sharing:
             _purge_shared(db, workspace)
         _purge_registry(db)
         db.commit()
         _ = rollback.pop_all()
+    for staged in staged_sources:
+        shutil.rmtree(staged)

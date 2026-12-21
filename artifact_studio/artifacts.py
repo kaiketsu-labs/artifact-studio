@@ -595,6 +595,14 @@ class ArtifactStore:
         row = self._row(db, manifest.id)
         if row is None:
             raise FileNotFoundError("Artifact does not exist.")
+        # A revision keeps its physical bundle even when its original project is gone.
+        if manifest.project_id != row["project_id"]:
+            manifest = manifest.model_copy(
+                update={
+                    "storage_project_id": manifest.storage_project_id or manifest.project_id,
+                    "project_id": row["project_id"],
+                }
+            )
         approved = row["approved_hash"] == manifest.content_hash
         unseen = row["seen_hash"] != manifest.content_hash
         timestamps = db.execute(
@@ -957,6 +965,8 @@ class ArtifactStore:
         """
         path = relative_path(path)
         with self.store.connect() as db:
+            if self._row(db, artifact_id) is None:
+                raise FileNotFoundError("Artifact does not exist.")
             row = db.execute(
                 "SELECT document FROM artifact_revisions WHERE artifact_id=? AND revision=?",
                 (self._id(artifact_id), revision),

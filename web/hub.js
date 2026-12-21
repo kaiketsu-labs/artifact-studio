@@ -1050,7 +1050,10 @@
     }
     dialog.querySelector('[data-empty-trash]').onclick=()=>{
       const count=items.reduce((sum,item)=>sum+item.count,0);
-      const names=items.map(item=>`<li>${escape(item.title)}${item.count>1?` · ${item.count-1} inside`:''}</li>`).join('');
+      const names=items.map(item=>{
+        const nested=item.children.map(child=>`<li>${escape(child.title)} · ${escape(child.kind)}</li>`).join('');
+        return `<li><strong>${escape(item.title)}</strong> · ${escape(item.kind)}${nested?`<ul>${nested}</ul>`:''}</li>`;
+      }).join('');
       trashForm('Empty Trash?',`<p>This permanently deletes ${count} ${count===1?'item':'items'} from this workspace, including source files, history and comments. This cannot be undone.</p>
         <ul class="hub-trash-summary">${names}</ul>`, 'Delete permanently',
         ()=>changeTrash('empty',{expected_hash:content_hash,confirm:'empty-trash'},'Trash emptied.'));
