@@ -209,7 +209,11 @@ def test_personal_owner_uses_the_existing_import_dialog(tmp_path: Path) -> None:
                 with page.expect_file_chooser() as selection:
                     dialog.get_by_role("button", name="Choose folder").click()
                 selection.value.set_files(str(bundle))
-                dialog.get_by_role("button", name="Import artifact", exact=True).click()
+                expect(dialog.get_by_role("combobox", name="Import as")).to_have_value("bundle")
+                expect(dialog.get_by_role("textbox", name="Title")).to_have_value(
+                    "Fictional web bundle"
+                )
+                dialog.get_by_role("button", name="Import 1 artifact", exact=True).click()
                 expect(page).to_have_url(re.compile(r"/workspaces/[0-9a-f]{24}/\?artifact="))
                 expect(page.get_by_role("heading", name="Fictional web bundle")).to_be_focused()
                 expect(
